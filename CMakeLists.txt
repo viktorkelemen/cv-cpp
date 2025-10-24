@@ -48,6 +48,33 @@ target_link_libraries(cv_sender_app
         juce::juce_audio_utils
 )
 
+juce_add_gui_app(es8_calibration_app
+    PRODUCT_NAME "ES-8 Calibration Tool"
+    COMPANY_NAME "cv-cpp"
+)
+
+target_sources(es8_calibration_app
+    PRIVATE
+        calibration-tools/calibration-app/Main.cpp
+        calibration-tools/calibration-app/MainComponent.cpp
+        calibration-tools/calibration-app/MainComponent.h
+)
+
+target_compile_definitions(es8_calibration_app
+    PRIVATE
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+)
+
+target_link_libraries(es8_calibration_app
+    PRIVATE
+        juce::juce_gui_basics
+        juce::juce_gui_extra
+        juce::juce_audio_basics
+        juce::juce_audio_devices
+        juce::juce_audio_utils
+)
+
 enable_testing()
 
 add_executable(grid_model_tests
