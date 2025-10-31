@@ -107,6 +107,21 @@ MainComponent::MainComponent()
     };
     sidebarContent.addAndMakeVisible(randomizeButton);
 
+    bpmLabel.setText("BPM", juce::dontSendNotification);
+    bpmLabel.setJustificationType(juce::Justification::centredLeft);
+    sidebarContent.addAndMakeVisible(bpmLabel);
+
+    bpmSlider.setSliderStyle(juce::Slider::LinearHorizontal);
+    bpmSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 60, 20);
+    bpmSlider.setRange(20.0, 300.0, 1.0);
+    bpmSlider.setValue(gridModel.getCurrentBpm());
+    bpmSlider.onValueChange = [this]()
+    {
+        gridModel.setBaseBpm(bpmSlider.getValue());
+        gridModel.setCurrentBpm(bpmSlider.getValue());
+    };
+    sidebarContent.addAndMakeVisible(bpmSlider);
+
     patternLabel.setText("Pattern Type", juce::dontSendNotification);
     patternLabel.setJustificationType(juce::Justification::centredLeft);
     sidebarContent.addAndMakeVisible(patternLabel);
@@ -289,7 +304,7 @@ MainComponent::~MainComponent()
 void MainComponent::resized()
 {
     auto bounds = getLocalBounds().reduced(12);
-    const int sidebarWidth = juce::jlimit(260, 360, bounds.getWidth() / 2);
+    const int sidebarWidth = juce::jlimit(400, 500, bounds.getWidth() / 3);  // Wider sidebar
     auto sidebarBounds = bounds.removeFromLeft(sidebarWidth);
     sidebarViewport.setBounds(sidebarBounds);
 
@@ -302,6 +317,14 @@ void MainComponent::resized()
 
     int y = 0;
 
+    // Audio Device Selector at top (like grid_ui)
+    const int deviceSelectorHeight = 220;
+    deviceSelector.setBounds(0, y, contentWidth, deviceSelectorHeight);
+    y += deviceSelectorHeight + gapMedium;
+
+    testAudioButton.setBounds(0, y, contentWidth, controlHeight);
+    y += controlHeight + gapMedium;
+
     {
         juce::Rectangle<int> row(0, y, contentWidth, controlHeight);
         sendCvButton.setBounds(row.removeFromLeft(120));
@@ -310,11 +333,21 @@ void MainComponent::resized()
         y += controlHeight + gapLarge;
     }
 
+    // Transport Controls
     startSequencerButton.setBounds(0, y, contentWidth, controlHeight);
     y += controlHeight + gapMedium;
 
     randomizeButton.setBounds(0, y, contentWidth, controlHeight);
     y += controlHeight + gapMedium;
+
+    // BPM Control
+    {
+        juce::Rectangle<int> row(0, y, contentWidth, controlHeight);
+        bpmLabel.setBounds(row.removeFromLeft(90));
+        row.removeFromLeft(gapSmall);
+        bpmSlider.setBounds(row);
+        y += controlHeight + gapMedium;
+    }
 
     {
         juce::Rectangle<int> row(0, y, contentWidth, controlHeight);
@@ -537,13 +570,6 @@ void MainComponent::resized()
     }
 
     y += gapMedium;
-
-    const int deviceSelectorHeight = 220;
-    deviceSelector.setBounds(0, y, contentWidth, deviceSelectorHeight);
-    y += deviceSelectorHeight + gapSmall;
-
-    testAudioButton.setBounds(0, y, contentWidth, controlHeight);
-    y += controlHeight + gapMedium;
 
     sidebarContent.setSize(contentWidth, y);
 
