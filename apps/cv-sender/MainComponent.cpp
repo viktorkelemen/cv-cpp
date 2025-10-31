@@ -144,6 +144,7 @@ MainComponent::MainComponent()
 
     initialiseCellInspector();
     initialiseAdsrControls();
+    initialiseVoiceControls();
 
     // Initialize voice states with presets
     voices[0].enabled = true;
@@ -405,9 +406,56 @@ void MainComponent::resized()
         y += controlHeight + gapMedium;
     }
 
+    // Voice Controls Section
+    voiceTitle.setBounds(0, y, contentWidth, controlHeight);
+    y += controlHeight + gapSmall;
+
     for (int i = 0; i < kVoiceCount; ++i)
     {
-        if (!voiceOffsetLabels[i] || !voiceOffsetSliders[i])
+        if (!voiceLabels[i])
+            continue;
+
+        voiceLabels[i]->setBounds(0, y, contentWidth, controlHeight);
+        y += controlHeight + gapSmall;
+
+        if (voiceEnableButtons[i])
+        {
+            voiceEnableButtons[i]->setBounds(0, y, contentWidth, controlHeight);
+            y += controlHeight + gapSmall;
+        }
+
+        if (voiceTempoLabels[i] && voiceTempoSelectors[i])
+        {
+            juce::Rectangle<int> row(0, y, contentWidth, controlHeight);
+            voiceTempoLabels[i]->setBounds(row.removeFromLeft(90));
+            row.removeFromLeft(gapSmall);
+            voiceTempoSelectors[i]->setBounds(row);
+            y += controlHeight + gapSmall;
+        }
+
+        if (voiceNoteOffsetLabels[i] && voiceNoteOffsetSliders[i])
+        {
+            juce::Rectangle<int> row(0, y, contentWidth, controlHeight);
+            voiceNoteOffsetLabels[i]->setBounds(row.removeFromLeft(90));
+            row.removeFromLeft(gapSmall);
+            voiceNoteOffsetSliders[i]->setBounds(row);
+            y += controlHeight + gapSmall;
+        }
+
+        if (voiceDensityLabels[i] && voiceDensitySliders[i])
+        {
+            juce::Rectangle<int> row(0, y, contentWidth, controlHeight);
+            voiceDensityLabels[i]->setBounds(row.removeFromLeft(90));
+            row.removeFromLeft(gapSmall);
+            voiceDensitySliders[i]->setBounds(row);
+            y += controlHeight + gapMedium;
+        }
+    }
+
+    // Calibration sliders
+    for (int i = 0; i < kVoiceCount; ++i)
+    {
+        if (!voiceOffsetLabels[i] || !this->voiceOffsetSliders[i])
             continue;
 
         juce::Rectangle<int> row(0, y, contentWidth, controlHeight);
@@ -741,19 +789,48 @@ void MainComponent::updateGateAndClockTimers(int samplesPerBlock)
     for (int i = 0; i < kVoiceCount; ++i)
     {
         const int remaining = voiceGateSamplesRemaining[i].load();
+
+        // Process ADSR envelope for each sample
+        float envelopeLevel = 0.0f;
+        if (voiceEnvelopes[i].isActive())
+        {
+            // Get average envelope level for this block
+            float sum = 0.0f;
+            for (int s = 0; s < samplesPerBlock; ++s)
+            {
+                sum += voiceEnvelopes[i].getNextSample();
+            }
+            envelopeLevel = sum / static_cast<float>(samplesPerBlock);
+        }
+
         if (remaining > 0)
         {
-            voiceGateDigital[i].store(kGateHighVoltage);
+            // Use ADSR envelope to modulate gate
+            voiceGateDigital[i].store(kGateHighVoltage * envelopeLevel);
             const int newRemaining = std::max(0, remaining - samplesPerBlock);
             voiceGateSamplesRemaining[i].store(newRemaining);
-            if (i == 0 && newRemaining == 0)
-                previewCvActive.store(false);
+
+            // Trigger note off when gate time expires
+            if (newRemaining == 0)
+            {
+                voiceEnvelopes[i].noteOff();
+                if (i == 0)
+                    previewCvActive.store(false);
+            }
         }
         else
         {
-            voiceGateDigital[i].store(0.0f);
-            if (i == 0)
-                previewCvActive.store(false);
+            // Continue processing envelope in release phase
+            if (voiceEnvelopes[i].isActive())
+            {
+                voiceGateDigital[i].store(kGateHighVoltage * envelopeLevel);
+            }
+            else
+            {
+                voiceGateDigital[i].store(0.0f);
+                if (i == 0)
+                    previewCvActive.store(false);
+            }
         }
     }
 
@@ -1146,6 +1223,117 @@ void MainComponent::applyAdsrPreset(int presetId)
     adsrReleaseSlider.setValue(globalAdsrParams.release, juce::dontSendNotification);
 }
 
+void MainComponent::initialiseVoiceControls()
+{
+    voiceTitle.setText("Voice Controls", juce::dontSendNotification);
+    voiceTitle.setJustificationType(juce::Justification::centredLeft);
+    voiceTitle.setFont(juce::FontOptions(14.0f).withStyle("Bold"));
+    sidebarContent.addAndMakeVisible(voiceTitle);
+
+    const char* voiceNames[kVoiceCount] = { "Lead (Voice 1)", "Harmony (Voice 2)", "Bass (Voice 3)" };
+
+    for (int i = 0; i < kVoiceCount; ++i)
+    {
+        // Voice label
+        auto label = std::make_unique<juce::Label>();
+        label->setText(voiceNames[i], juce::dontSendNotification);
+        label->setJustificationType(juce::Justification::centredLeft);
+        label->setFont(juce::FontOptions(12.0f).withStyle("Bold"));
+        voiceLabels[i] = std::move(label);
+        sidebarContent.addAndMakeVisible(*voiceLabels[i]);
+
+        // Enable button
+        auto enableButton = std::make_unique<juce::ToggleButton>("Enable");
+        enableButton->setToggleState(voices[i].enabled, juce::dontSendNotification);
+        enableButton->onClick = [this, i]()
+        {
+            if (voiceEnableButtons[i])
+                voices[i].enabled = voiceEnableButtons[i]->getToggleState();
+        };
+        voiceEnableButtons[i] = std::move(enableButton);
+        sidebarContent.addAndMakeVisible(*voiceEnableButtons[i]);
+
+        // Tempo multiplier
+        auto tempoLabel = std::make_unique<juce::Label>();
+        tempoLabel->setText("Tempo", juce::dontSendNotification);
+        tempoLabel->setJustificationType(juce::Justification::centredLeft);
+        voiceTempoLabels[i] = std::move(tempoLabel);
+        sidebarContent.addAndMakeVisible(*voiceTempoLabels[i]);
+
+        auto tempoSelector = std::make_unique<juce::ComboBox>();
+        tempoSelector->addItem("1/4×", 1);
+        tempoSelector->addItem("1/2×", 2);
+        tempoSelector->addItem("3/4×", 3);
+        tempoSelector->addItem("1×", 4);
+        tempoSelector->addItem("1.5×", 5);
+        tempoSelector->addItem("2×", 6);
+        tempoSelector->addItem("3×", 7);
+        tempoSelector->addItem("4×", 8);
+        tempoSelector->setSelectedId(4); // Default to 1×
+        tempoSelector->onChange = [this, i]()
+        {
+            if (!voiceTempoSelectors[i])
+                return;
+
+            const int selectedId = voiceTempoSelectors[i]->getSelectedId();
+            switch (selectedId)
+            {
+                case 1: voices[i].bpmRatio = 0.25f; break;
+                case 2: voices[i].bpmRatio = 0.5f; break;
+                case 3: voices[i].bpmRatio = 0.75f; break;
+                case 4: voices[i].bpmRatio = 1.0f; break;
+                case 5: voices[i].bpmRatio = 1.5f; break;
+                case 6: voices[i].bpmRatio = 2.0f; break;
+                case 7: voices[i].bpmRatio = 3.0f; break;
+                case 8: voices[i].bpmRatio = 4.0f; break;
+                default: voices[i].bpmRatio = 1.0f; break;
+            }
+        };
+        voiceTempoSelectors[i] = std::move(tempoSelector);
+        sidebarContent.addAndMakeVisible(*voiceTempoSelectors[i]);
+
+        // Note offset (semitones)
+        auto offsetLabel = std::make_unique<juce::Label>();
+        offsetLabel->setText("Offset (st)", juce::dontSendNotification);
+        offsetLabel->setJustificationType(juce::Justification::centredLeft);
+        voiceNoteOffsetLabels[i] = std::move(offsetLabel);
+        sidebarContent.addAndMakeVisible(*voiceNoteOffsetLabels[i]);
+
+        auto offsetSlider = std::make_unique<juce::Slider>();
+        offsetSlider->setSliderStyle(juce::Slider::LinearHorizontal);
+        offsetSlider->setTextBoxStyle(juce::Slider::TextBoxRight, false, 60, 20);
+        offsetSlider->setRange(-24, 24, 1);
+        offsetSlider->setValue(voices[i].noteOffset);
+        offsetSlider->onValueChange = [this, i]()
+        {
+            if (voiceNoteOffsetSliders[i])
+                voices[i].noteOffset = static_cast<int>(voiceNoteOffsetSliders[i]->getValue());
+        };
+        voiceNoteOffsetSliders[i] = std::move(offsetSlider);
+        sidebarContent.addAndMakeVisible(*voiceNoteOffsetSliders[i]);
+
+        // Density
+        auto densityLabel = std::make_unique<juce::Label>();
+        densityLabel->setText("Density", juce::dontSendNotification);
+        densityLabel->setJustificationType(juce::Justification::centredLeft);
+        voiceDensityLabels[i] = std::move(densityLabel);
+        sidebarContent.addAndMakeVisible(*voiceDensityLabels[i]);
+
+        auto densitySlider = std::make_unique<juce::Slider>();
+        densitySlider->setSliderStyle(juce::Slider::LinearHorizontal);
+        densitySlider->setTextBoxStyle(juce::Slider::TextBoxRight, false, 60, 20);
+        densitySlider->setRange(0.0, 1.0, 0.05);
+        densitySlider->setValue(voices[i].density);
+        densitySlider->onValueChange = [this, i]()
+        {
+            if (voiceDensitySliders[i])
+                voices[i].density = static_cast<float>(voiceDensitySliders[i]->getValue());
+        };
+        voiceDensitySliders[i] = std::move(densitySlider);
+        sidebarContent.addAndMakeVisible(*voiceDensitySliders[i]);
+    }
+}
+
 void MainComponent::startSequencerPlayback()
 {
     const double bpm = std::max(20.0, gridModel.getCurrentBpm());
@@ -1153,6 +1341,17 @@ void MainComponent::startSequencerPlayback()
 
     currentStepIndex = 0;
     useSequencerOutput.store(true);
+
+    // Initialize all voices
+    for (int i = 0; i < kVoiceCount; ++i)
+    {
+        voices[i].currentStep = voices[i].phaseOffset;
+        voices[i].stepAccumulator = 0.0;
+        voiceEnvelopes[i].setSampleRate(currentSampleRate);
+        voiceEnvelopes[i].setParameters(globalAdsrParams);
+        voiceEnvelopes[i].reset();
+    }
+
     advanceSequencerStep();
     startTimer(static_cast<int>(std::round(intervalMs)));
 }
@@ -1178,7 +1377,74 @@ void MainComponent::stopSequencerPlayback()
 
 void MainComponent::timerCallback()
 {
+    const double bpm = std::max(20.0, gridModel.getCurrentBpm());
+    const double intervalMs = std::max(1.0, 60000.0 / (bpm * static_cast<double>(kStepsPerBeat)));
+
+    // Advance each voice independently based on tempo multipliers
+    for (int i = 0; i < kVoiceCount; ++i)
+    {
+        if (voices[i].enabled)
+        {
+            advanceVoiceStep(i, intervalMs);
+        }
+    }
+
+    // Legacy single-voice step for backward compatibility (mainly for playhead)
     advanceSequencerStep();
+}
+
+void MainComponent::advanceVoiceStep(int voiceIndex, double intervalMs)
+{
+    if (voiceIndex < 0 || voiceIndex >= kVoiceCount)
+        return;
+
+    auto& voice = voices[voiceIndex];
+
+    // Tempo multiplier logic: accumulate time and only step when threshold reached
+    voice.stepAccumulator += voice.bpmRatio;
+
+    if (voice.stepAccumulator < 1.0)
+        return; // Not time to step yet
+
+    voice.stepAccumulator -= 1.0;
+
+    const int width = std::max(1, gridModel.getWidth());
+    const int height = std::max(1, gridModel.getHeight());
+    const int totalCells = width * height;
+
+    if (totalCells <= 0)
+        return;
+
+    voice.currentStep = voice.currentStep % totalCells;
+    const int step = voice.currentStep;
+    const int x = step % width;
+    const int y = step / width;
+
+    const auto& cell = gridModel.cellAt(x, y);
+
+    // Calculate pitch with voice offset (harmony)
+    const float pitchValue = cellSemitoneToVoltage(cell, voice.noteOffset);
+    voicePitchDigital[voiceIndex].store(pitchValue);
+
+    // Apply density to probability
+    const float effectiveProbability = cell.probability * voice.density;
+
+    bool triggered = false;
+    if (cell.active)
+    {
+        std::uniform_real_distribution<float> dist(0.0f, 1.0f);
+        triggered = dist(rng) <= effectiveProbability;
+    }
+
+    if (triggered)
+    {
+        // Trigger ADSR envelope
+        voiceEnvelopes[voiceIndex].noteOn();
+        voiceGateSamplesRemaining[voiceIndex].store(std::max(1, gateHoldSamples));
+        voiceGateDigital[voiceIndex].store(kGateHighVoltage);
+    }
+
+    voice.currentStep = (voice.currentStep + 1) % totalCells;
 }
 
 void MainComponent::advanceSequencerStep()

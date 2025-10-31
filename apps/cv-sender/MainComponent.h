@@ -44,6 +44,8 @@ class MainComponent final : public juce::Component,
                             private juce::Timer
 {
 public:
+    static constexpr int kVoiceCount = 3;
+
     MainComponent();
     ~MainComponent() override;
 
@@ -68,6 +70,7 @@ private:
     void updateCellInspectorValues();
     void initialiseAdsrControls();
     void applyAdsrPreset(int presetId);
+    void initialiseVoiceControls();
     void startSequencerPlayback();
     void stopSequencerPlayback();
     void timerCallback() override;
@@ -131,13 +134,23 @@ private:
     juce::Slider adsrReleaseSlider;
     juce::Label adsrReleaseLabel;
 
+    // Per-Voice Controls (3 voices)
+    juce::Label voiceTitle;
+    std::array<std::unique_ptr<juce::ToggleButton>, kVoiceCount> voiceEnableButtons;
+    std::array<std::unique_ptr<juce::Label>, kVoiceCount> voiceLabels;
+    std::array<std::unique_ptr<juce::ComboBox>, kVoiceCount> voiceTempoSelectors;
+    std::array<std::unique_ptr<juce::Label>, kVoiceCount> voiceTempoLabels;
+    std::array<std::unique_ptr<juce::Slider>, kVoiceCount> voiceNoteOffsetSliders;
+    std::array<std::unique_ptr<juce::Label>, kVoiceCount> voiceNoteOffsetLabels;
+    std::array<std::unique_ptr<juce::Slider>, kVoiceCount> voiceDensitySliders;
+    std::array<std::unique_ptr<juce::Label>, kVoiceCount> voiceDensityLabels;
+
     cvseq::GridModel gridModel;
     cvseq::GridComponent gridComponent;
     std::atomic<float> outputValue { 0.0f };
     std::atomic<float> sequencerOutputValue { 0.0f };
     std::atomic<bool> useSequencerOutput { false };
     int currentStepIndex = 0;
-    static constexpr int kVoiceCount = 3;
     std::array<VoiceState, kVoiceCount> voices;
     std::array<std::unique_ptr<juce::Slider>, kVoiceCount> voiceOffsetSliders;
     std::array<std::unique_ptr<juce::Label>, kVoiceCount> voiceOffsetLabels;
