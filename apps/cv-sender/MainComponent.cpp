@@ -142,7 +142,18 @@ MainComponent::MainComponent()
     selectedCellLabel.setText("Selected cell: none", juce::dontSendNotification);
     sidebarContent.addAndMakeVisible(selectedCellLabel);
 
-    for (int i = 0; i < kVoiceCalibrationCount; ++i)
+    initialiseCellInspector();
+    initialiseAdsrControls();
+
+    // Initialize voice states with presets
+    voices[0].enabled = true;
+    voices[0].noteOffset = 0;      // Lead voice
+    voices[1].enabled = false;
+    voices[1].noteOffset = 7;      // Harmony (fifth)
+    voices[2].enabled = false;
+    voices[2].noteOffset = -12;    // Bass (octave down)
+
+    for (int i = 0; i < kVoiceCount; ++i)
     {
         voiceCalibrationDigital[i].store(0.0f);
         voicePitchDigital[i].store(0.0f);
@@ -180,6 +191,7 @@ MainComponent::MainComponent()
     gridComponent.onCellSelected = [this](int x, int y)
     {
         updateSelectedCellInfo({ x, y });
+        updateCellInspectorValues();
         previewCell({ x, y });
     };
 
@@ -297,7 +309,103 @@ void MainComponent::resized()
     selectedCellLabel.setBounds(0, y, contentWidth, controlHeight);
     y += controlHeight + gapMedium;
 
-    for (int i = 0; i < kVoiceCalibrationCount; ++i)
+    // Cell Inspector Section
+    cellInspectorTitle.setBounds(0, y, contentWidth, controlHeight);
+    y += controlHeight + gapSmall;
+
+    {
+        juce::Rectangle<int> row(0, y, contentWidth, controlHeight);
+        cellProbabilityLabel.setBounds(row.removeFromLeft(90));
+        row.removeFromLeft(gapSmall);
+        cellProbabilitySlider.setBounds(row);
+        y += controlHeight + gapSmall;
+    }
+
+    {
+        juce::Rectangle<int> row(0, y, contentWidth, controlHeight);
+        cellVelocityLabel.setBounds(row.removeFromLeft(90));
+        row.removeFromLeft(gapSmall);
+        cellVelocitySlider.setBounds(row);
+        y += controlHeight + gapSmall;
+    }
+
+    {
+        juce::Rectangle<int> row(0, y, contentWidth, controlHeight);
+        cellRatchetLabel.setBounds(row.removeFromLeft(90));
+        row.removeFromLeft(gapSmall);
+        cellRatchetSlider.setBounds(row);
+        y += controlHeight + gapSmall;
+    }
+
+    {
+        juce::Rectangle<int> row(0, y, contentWidth, controlHeight);
+        cellJumpLabel.setBounds(row.removeFromLeft(90));
+        row.removeFromLeft(gapSmall);
+        cellJumpSelector.setBounds(row);
+        y += controlHeight + gapSmall;
+    }
+
+    {
+        juce::Rectangle<int> row(0, y, contentWidth, controlHeight);
+        cellCv1Label.setBounds(row.removeFromLeft(90));
+        row.removeFromLeft(gapSmall);
+        cellCv1Slider.setBounds(row);
+        y += controlHeight + gapSmall;
+    }
+
+    {
+        juce::Rectangle<int> row(0, y, contentWidth, controlHeight);
+        cellCv2Label.setBounds(row.removeFromLeft(90));
+        row.removeFromLeft(gapSmall);
+        cellCv2Slider.setBounds(row);
+        y += controlHeight + gapMedium;
+    }
+
+    // ADSR Section
+    adsrTitle.setBounds(0, y, contentWidth, controlHeight);
+    y += controlHeight + gapSmall;
+
+    {
+        juce::Rectangle<int> row(0, y, contentWidth, controlHeight);
+        adsrPresetLabel.setBounds(row.removeFromLeft(90));
+        row.removeFromLeft(gapSmall);
+        adsrPresetSelector.setBounds(row);
+        y += controlHeight + gapSmall;
+    }
+
+    {
+        juce::Rectangle<int> row(0, y, contentWidth, controlHeight);
+        adsrAttackLabel.setBounds(row.removeFromLeft(90));
+        row.removeFromLeft(gapSmall);
+        adsrAttackSlider.setBounds(row);
+        y += controlHeight + gapSmall;
+    }
+
+    {
+        juce::Rectangle<int> row(0, y, contentWidth, controlHeight);
+        adsrDecayLabel.setBounds(row.removeFromLeft(90));
+        row.removeFromLeft(gapSmall);
+        adsrDecaySlider.setBounds(row);
+        y += controlHeight + gapSmall;
+    }
+
+    {
+        juce::Rectangle<int> row(0, y, contentWidth, controlHeight);
+        adsrSustainLabel.setBounds(row.removeFromLeft(90));
+        row.removeFromLeft(gapSmall);
+        adsrSustainSlider.setBounds(row);
+        y += controlHeight + gapSmall;
+    }
+
+    {
+        juce::Rectangle<int> row(0, y, contentWidth, controlHeight);
+        adsrReleaseLabel.setBounds(row.removeFromLeft(90));
+        row.removeFromLeft(gapSmall);
+        adsrReleaseSlider.setBounds(row);
+        y += controlHeight + gapMedium;
+    }
+
+    for (int i = 0; i < kVoiceCount; ++i)
     {
         if (!voiceOffsetLabels[i] || !voiceOffsetSliders[i])
             continue;
@@ -353,9 +461,16 @@ void MainComponent::audioDeviceIOCallbackWithContext(const float* const* inputCh
     const bool sequencerActive = useSequencerOutput.load();
     const bool previewActiveCv = previewCvActive.load();
     const bool cvActive = sequencerActive || previewActiveCv;
-    const float voicePitch = voicePitchDigital[0].load() + voiceCalibrationDigital[0].load();
-    const float voiceGate = voiceGateDigital[0].load();
     const float clockValue = clockDigital.load();
+
+    // Load all voice pitch and gate values with calibration
+    std::array<float, kVoiceCount> voicePitches;
+    std::array<float, kVoiceCount> voiceGates;
+    for (int i = 0; i < kVoiceCount; ++i)
+    {
+        voicePitches[i] = voicePitchDigital[i].load() + voiceCalibrationDigital[i].load();
+        voiceGates[i] = voiceGateDigital[i].load();
+    }
 
     for (int channel = 0; channel < numOutputChannels; ++channel)
     {
@@ -369,10 +484,22 @@ void MainComponent::audioDeviceIOCallbackWithContext(const float* const* inputCh
                 sampleValue = manualValue;
                 break;
             case ChannelSource::sequencerPitch1:
-                sampleValue = cvActive ? voicePitch : 0.0f;
+                sampleValue = cvActive ? voicePitches[0] : 0.0f;
                 break;
             case ChannelSource::sequencerGate1:
-                sampleValue = cvActive ? voiceGate : 0.0f;
+                sampleValue = cvActive ? voiceGates[0] : 0.0f;
+                break;
+            case ChannelSource::sequencerPitch2:
+                sampleValue = (cvActive && voices[1].enabled) ? voicePitches[1] : 0.0f;
+                break;
+            case ChannelSource::sequencerGate2:
+                sampleValue = (cvActive && voices[1].enabled) ? voiceGates[1] : 0.0f;
+                break;
+            case ChannelSource::sequencerPitch3:
+                sampleValue = (cvActive && voices[2].enabled) ? voicePitches[2] : 0.0f;
+                break;
+            case ChannelSource::sequencerGate3:
+                sampleValue = (cvActive && voices[2].enabled) ? voiceGates[2] : 0.0f;
                 break;
             case ChannelSource::clockOut:
                 sampleValue = (cvActive && sequencerActive) ? clockValue : 0.0f;
@@ -403,7 +530,7 @@ void MainComponent::audioDeviceAboutToStart(juce::AudioIODevice* device)
     gateHoldSamples = std::max(1, static_cast<int>(currentSampleRate * 0.01));
     clockHoldSamples = std::max(1, static_cast<int>(currentSampleRate * 0.005));
 
-    for (int i = 0; i < kVoiceCalibrationCount; ++i)
+    for (int i = 0; i < kVoiceCount; ++i)
     {
         voiceGateSamplesRemaining[i].store(0);
         voiceGateDigital[i].store(0.0f);
@@ -419,7 +546,7 @@ void MainComponent::audioDeviceAboutToStart(juce::AudioIODevice* device)
 
 void MainComponent::audioDeviceStopped()
 {
-    for (int i = 0; i < kVoiceCalibrationCount; ++i)
+    for (int i = 0; i < kVoiceCount; ++i)
     {
         voiceGateSamplesRemaining[i].store(0);
         voiceGateDigital[i].store(0.0f);
@@ -534,6 +661,10 @@ void MainComponent::initialiseChannelSelectors()
         combo->addItem("Manual CV", channelSourceToMenuId(ChannelSource::manualCv));
         combo->addItem("Voice 1 Pitch", channelSourceToMenuId(ChannelSource::sequencerPitch1));
         combo->addItem("Voice 1 Gate", channelSourceToMenuId(ChannelSource::sequencerGate1));
+        combo->addItem("Voice 2 Pitch", channelSourceToMenuId(ChannelSource::sequencerPitch2));
+        combo->addItem("Voice 2 Gate", channelSourceToMenuId(ChannelSource::sequencerGate2));
+        combo->addItem("Voice 3 Pitch", channelSourceToMenuId(ChannelSource::sequencerPitch3));
+        combo->addItem("Voice 3 Gate", channelSourceToMenuId(ChannelSource::sequencerGate3));
         combo->addItem("Clock", channelSourceToMenuId(ChannelSource::clockOut));
         combo->onChange = [this, i]()
         {
@@ -568,7 +699,11 @@ int MainComponent::channelSourceToMenuId(ChannelSource source)
         case ChannelSource::manualCv: return 2;
         case ChannelSource::sequencerPitch1: return 3;
         case ChannelSource::sequencerGate1: return 4;
-        case ChannelSource::clockOut: return 5;
+        case ChannelSource::sequencerPitch2: return 5;
+        case ChannelSource::sequencerGate2: return 6;
+        case ChannelSource::sequencerPitch3: return 7;
+        case ChannelSource::sequencerGate3: return 8;
+        case ChannelSource::clockOut: return 9;
     }
     return 1;
 }
@@ -580,7 +715,11 @@ ChannelSource MainComponent::menuIdToChannelSource(int id)
         case 2: return ChannelSource::manualCv;
         case 3: return ChannelSource::sequencerPitch1;
         case 4: return ChannelSource::sequencerGate1;
-        case 5: return ChannelSource::clockOut;
+        case 5: return ChannelSource::sequencerPitch2;
+        case 6: return ChannelSource::sequencerGate2;
+        case 7: return ChannelSource::sequencerPitch3;
+        case 8: return ChannelSource::sequencerGate3;
+        case 9: return ChannelSource::clockOut;
         case 1:
         default:
             return ChannelSource::none;
@@ -599,7 +738,7 @@ void MainComponent::updateGateAndClockTimers(int samplesPerBlock)
 {
     samplesPerBlock = std::max(1, samplesPerBlock);
 
-    for (int i = 0; i < kVoiceCalibrationCount; ++i)
+    for (int i = 0; i < kVoiceCount; ++i)
     {
         const int remaining = voiceGateSamplesRemaining[i].load();
         if (remaining > 0)
@@ -684,13 +823,14 @@ void MainComponent::renderPreviewAudio(float* const* outputChannelData, int numO
 void MainComponent::initialiseOctaveSelector()
 {
     struct OctaveOption { int id; const char* label; int startOctave; int referenceSemitones; };
-    static constexpr std::array<OctaveOption, 6> options = {{
+    static constexpr std::array<OctaveOption, 7> options = {{
         { 1, "C0", -2, 0 },
         { 2, "C1", -1, 12 },
         { 3, "C2", 0, 24 },
         { 4, "C3", 1, 36 },
         { 5, "C4", 2, 48 },
         { 6, "C5", 3, 60 },
+        { 7, "C6", 4, 72 },
     }};
 
     octaveSelector.clear(juce::dontSendNotification);
@@ -714,9 +854,296 @@ void MainComponent::initialiseOctaveSelector()
         applyOctave(octaveSelector.getSelectedId());
     };
 
-    const int defaultId = 3; // C2
+    const int defaultId = 5; // C4
     octaveSelector.setSelectedId(defaultId, juce::dontSendNotification);
     applyOctave(defaultId);
+}
+
+void MainComponent::initialiseCellInspector()
+{
+    cellInspectorTitle.setText("Cell Inspector", juce::dontSendNotification);
+    cellInspectorTitle.setJustificationType(juce::Justification::centredLeft);
+    cellInspectorTitle.setFont(juce::FontOptions(14.0f).withStyle("Bold"));
+    sidebarContent.addAndMakeVisible(cellInspectorTitle);
+
+    cellProbabilityLabel.setText("Probability", juce::dontSendNotification);
+    cellProbabilityLabel.setJustificationType(juce::Justification::centredLeft);
+    sidebarContent.addAndMakeVisible(cellProbabilityLabel);
+
+    cellProbabilitySlider.setSliderStyle(juce::Slider::LinearHorizontal);
+    cellProbabilitySlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 60, 20);
+    cellProbabilitySlider.setRange(0.0, 1.0, 0.01);
+    cellProbabilitySlider.setValue(1.0);
+    cellProbabilitySlider.onValueChange = [this]()
+    {
+        auto cell = gridComponent.getSelectedCell();
+        if (cell.x >= 0 && cell.y >= 0)
+        {
+            gridModel.cellAt(cell.x, cell.y).probability = static_cast<float>(cellProbabilitySlider.getValue());
+            gridComponent.refresh();
+        }
+    };
+    sidebarContent.addAndMakeVisible(cellProbabilitySlider);
+
+    cellVelocityLabel.setText("Velocity", juce::dontSendNotification);
+    cellVelocityLabel.setJustificationType(juce::Justification::centredLeft);
+    sidebarContent.addAndMakeVisible(cellVelocityLabel);
+
+    cellVelocitySlider.setSliderStyle(juce::Slider::LinearHorizontal);
+    cellVelocitySlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 60, 20);
+    cellVelocitySlider.setRange(0.0, 1.0, 0.01);
+    cellVelocitySlider.setValue(1.0);
+    cellVelocitySlider.onValueChange = [this]()
+    {
+        auto cell = gridComponent.getSelectedCell();
+        if (cell.x >= 0 && cell.y >= 0)
+        {
+            gridModel.cellAt(cell.x, cell.y).velocity = static_cast<float>(cellVelocitySlider.getValue());
+            gridComponent.refresh();
+        }
+    };
+    sidebarContent.addAndMakeVisible(cellVelocitySlider);
+
+    cellRatchetLabel.setText("Ratchets", juce::dontSendNotification);
+    cellRatchetLabel.setJustificationType(juce::Justification::centredLeft);
+    sidebarContent.addAndMakeVisible(cellRatchetLabel);
+
+    cellRatchetSlider.setSliderStyle(juce::Slider::LinearHorizontal);
+    cellRatchetSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 60, 20);
+    cellRatchetSlider.setRange(1, 16, 1);
+    cellRatchetSlider.setValue(1);
+    cellRatchetSlider.onValueChange = [this]()
+    {
+        auto cell = gridComponent.getSelectedCell();
+        if (cell.x >= 0 && cell.y >= 0)
+        {
+            gridModel.cellAt(cell.x, cell.y).ratchetCount = static_cast<int>(cellRatchetSlider.getValue());
+        }
+    };
+    sidebarContent.addAndMakeVisible(cellRatchetSlider);
+
+    cellJumpLabel.setText("Jump Back", juce::dontSendNotification);
+    cellJumpLabel.setJustificationType(juce::Justification::centredLeft);
+    sidebarContent.addAndMakeVisible(cellJumpLabel);
+
+    cellJumpSelector.addItem("None", 1);
+    cellJumpSelector.addItem("Back 1", 2);
+    cellJumpSelector.addItem("Back 2", 3);
+    cellJumpSelector.addItem("Back 3", 4);
+    cellJumpSelector.setSelectedId(1);
+    cellJumpSelector.onChange = [this]()
+    {
+        auto cell = gridComponent.getSelectedCell();
+        if (cell.x >= 0 && cell.y >= 0)
+        {
+            const int jumpSteps = cellJumpSelector.getSelectedId() - 1;
+            gridModel.cellAt(cell.x, cell.y).jumpBackSteps = jumpSteps;
+        }
+    };
+    sidebarContent.addAndMakeVisible(cellJumpSelector);
+
+    cellCv1Label.setText("CV 1", juce::dontSendNotification);
+    cellCv1Label.setJustificationType(juce::Justification::centredLeft);
+    sidebarContent.addAndMakeVisible(cellCv1Label);
+
+    cellCv1Slider.setSliderStyle(juce::Slider::LinearHorizontal);
+    cellCv1Slider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 60, 20);
+    cellCv1Slider.setRange(0.0, 1.0, 0.01);
+    cellCv1Slider.setValue(0.0);
+    cellCv1Slider.onValueChange = [this]()
+    {
+        auto cell = gridComponent.getSelectedCell();
+        if (cell.x >= 0 && cell.y >= 0)
+        {
+            gridModel.cellAt(cell.x, cell.y).cv1 = static_cast<float>(cellCv1Slider.getValue());
+        }
+    };
+    sidebarContent.addAndMakeVisible(cellCv1Slider);
+
+    cellCv2Label.setText("CV 2", juce::dontSendNotification);
+    cellCv2Label.setJustificationType(juce::Justification::centredLeft);
+    sidebarContent.addAndMakeVisible(cellCv2Label);
+
+    cellCv2Slider.setSliderStyle(juce::Slider::LinearHorizontal);
+    cellCv2Slider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 60, 20);
+    cellCv2Slider.setRange(0.0, 1.0, 0.01);
+    cellCv2Slider.setValue(0.0);
+    cellCv2Slider.onValueChange = [this]()
+    {
+        auto cell = gridComponent.getSelectedCell();
+        if (cell.x >= 0 && cell.y >= 0)
+        {
+            gridModel.cellAt(cell.x, cell.y).cv2 = static_cast<float>(cellCv2Slider.getValue());
+        }
+    };
+    sidebarContent.addAndMakeVisible(cellCv2Slider);
+}
+
+void MainComponent::updateCellInspectorValues()
+{
+    auto cell = gridComponent.getSelectedCell();
+    if (cell.x < 0 || cell.y < 0)
+    {
+        cellProbabilitySlider.setEnabled(false);
+        cellVelocitySlider.setEnabled(false);
+        cellRatchetSlider.setEnabled(false);
+        cellJumpSelector.setEnabled(false);
+        cellCv1Slider.setEnabled(false);
+        cellCv2Slider.setEnabled(false);
+        return;
+    }
+
+    cellProbabilitySlider.setEnabled(true);
+    cellVelocitySlider.setEnabled(true);
+    cellRatchetSlider.setEnabled(true);
+    cellJumpSelector.setEnabled(true);
+    cellCv1Slider.setEnabled(true);
+    cellCv2Slider.setEnabled(true);
+
+    const auto& cellData = gridModel.cellAt(cell.x, cell.y);
+    cellProbabilitySlider.setValue(cellData.probability, juce::dontSendNotification);
+    cellVelocitySlider.setValue(cellData.velocity, juce::dontSendNotification);
+    cellRatchetSlider.setValue(cellData.ratchetCount, juce::dontSendNotification);
+    cellJumpSelector.setSelectedId(cellData.jumpBackSteps + 1, juce::dontSendNotification);
+    cellCv1Slider.setValue(cellData.cv1, juce::dontSendNotification);
+    cellCv2Slider.setValue(cellData.cv2, juce::dontSendNotification);
+}
+
+void MainComponent::initialiseAdsrControls()
+{
+    adsrTitle.setText("ADSR Envelope", juce::dontSendNotification);
+    adsrTitle.setJustificationType(juce::Justification::centredLeft);
+    adsrTitle.setFont(juce::FontOptions(14.0f).withStyle("Bold"));
+    sidebarContent.addAndMakeVisible(adsrTitle);
+
+    adsrPresetLabel.setText("Preset", juce::dontSendNotification);
+    adsrPresetLabel.setJustificationType(juce::Justification::centredLeft);
+    sidebarContent.addAndMakeVisible(adsrPresetLabel);
+
+    adsrPresetSelector.addItem("Custom", 1);
+    adsrPresetSelector.addItem("Pluck", 2);
+    adsrPresetSelector.addItem("Ping (short)", 3);
+    adsrPresetSelector.addItem("Pad (slow)", 4);
+    adsrPresetSelector.addItem("Organ (gate)", 5);
+    adsrPresetSelector.addItem("Bass", 6);
+    adsrPresetSelector.setSelectedId(2); // Default to Pluck
+    adsrPresetSelector.onChange = [this]()
+    {
+        applyAdsrPreset(adsrPresetSelector.getSelectedId());
+    };
+    sidebarContent.addAndMakeVisible(adsrPresetSelector);
+
+    adsrAttackLabel.setText("Attack", juce::dontSendNotification);
+    adsrAttackLabel.setJustificationType(juce::Justification::centredLeft);
+    sidebarContent.addAndMakeVisible(adsrAttackLabel);
+
+    adsrAttackSlider.setSliderStyle(juce::Slider::LinearHorizontal);
+    adsrAttackSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 60, 20);
+    adsrAttackSlider.setRange(0.0, 2.0, 0.001);
+    adsrAttackSlider.setValue(0.0);
+    adsrAttackSlider.setTextValueSuffix(" s");
+    adsrAttackSlider.onValueChange = [this]()
+    {
+        globalAdsrParams.attack = static_cast<float>(adsrAttackSlider.getValue());
+        adsrPresetSelector.setSelectedId(1, juce::dontSendNotification); // Switch to Custom
+    };
+    sidebarContent.addAndMakeVisible(adsrAttackSlider);
+
+    adsrDecayLabel.setText("Decay", juce::dontSendNotification);
+    adsrDecayLabel.setJustificationType(juce::Justification::centredLeft);
+    sidebarContent.addAndMakeVisible(adsrDecayLabel);
+
+    adsrDecaySlider.setSliderStyle(juce::Slider::LinearHorizontal);
+    adsrDecaySlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 60, 20);
+    adsrDecaySlider.setRange(0.0, 2.0, 0.001);
+    adsrDecaySlider.setValue(0.1);
+    adsrDecaySlider.setTextValueSuffix(" s");
+    adsrDecaySlider.onValueChange = [this]()
+    {
+        globalAdsrParams.decay = static_cast<float>(adsrDecaySlider.getValue());
+        adsrPresetSelector.setSelectedId(1, juce::dontSendNotification); // Switch to Custom
+    };
+    sidebarContent.addAndMakeVisible(adsrDecaySlider);
+
+    adsrSustainLabel.setText("Sustain", juce::dontSendNotification);
+    adsrSustainLabel.setJustificationType(juce::Justification::centredLeft);
+    sidebarContent.addAndMakeVisible(adsrSustainLabel);
+
+    adsrSustainSlider.setSliderStyle(juce::Slider::LinearHorizontal);
+    adsrSustainSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 60, 20);
+    adsrSustainSlider.setRange(0.0, 1.0, 0.01);
+    adsrSustainSlider.setValue(0.0);
+    adsrSustainSlider.onValueChange = [this]()
+    {
+        globalAdsrParams.sustain = static_cast<float>(adsrSustainSlider.getValue());
+        adsrPresetSelector.setSelectedId(1, juce::dontSendNotification); // Switch to Custom
+    };
+    sidebarContent.addAndMakeVisible(adsrSustainSlider);
+
+    adsrReleaseLabel.setText("Release", juce::dontSendNotification);
+    adsrReleaseLabel.setJustificationType(juce::Justification::centredLeft);
+    sidebarContent.addAndMakeVisible(adsrReleaseLabel);
+
+    adsrReleaseSlider.setSliderStyle(juce::Slider::LinearHorizontal);
+    adsrReleaseSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 60, 20);
+    adsrReleaseSlider.setRange(0.001, 5.0, 0.001);
+    adsrReleaseSlider.setValue(0.1);
+    adsrReleaseSlider.setTextValueSuffix(" s");
+    adsrReleaseSlider.onValueChange = [this]()
+    {
+        globalAdsrParams.release = static_cast<float>(adsrReleaseSlider.getValue());
+        adsrPresetSelector.setSelectedId(1, juce::dontSendNotification); // Switch to Custom
+    };
+    sidebarContent.addAndMakeVisible(adsrReleaseSlider);
+
+    // Apply default preset
+    applyAdsrPreset(2); // Pluck
+}
+
+void MainComponent::applyAdsrPreset(int presetId)
+{
+    switch (presetId)
+    {
+        case 2: // Pluck
+            globalAdsrParams.attack = 0.0f;
+            globalAdsrParams.decay = 0.1f;
+            globalAdsrParams.sustain = 0.0f;
+            globalAdsrParams.release = 0.1f;
+            break;
+        case 3: // Ping (short)
+            globalAdsrParams.attack = 0.001f;
+            globalAdsrParams.decay = 0.05f;
+            globalAdsrParams.sustain = 0.0f;
+            globalAdsrParams.release = 0.05f;
+            break;
+        case 4: // Pad (slow)
+            globalAdsrParams.attack = 0.5f;
+            globalAdsrParams.decay = 0.3f;
+            globalAdsrParams.sustain = 0.7f;
+            globalAdsrParams.release = 1.0f;
+            break;
+        case 5: // Organ (gate)
+            globalAdsrParams.attack = 0.01f;
+            globalAdsrParams.decay = 0.0f;
+            globalAdsrParams.sustain = 1.0f;
+            globalAdsrParams.release = 0.01f;
+            break;
+        case 6: // Bass
+            globalAdsrParams.attack = 0.0f;
+            globalAdsrParams.decay = 0.15f;
+            globalAdsrParams.sustain = 0.3f;
+            globalAdsrParams.release = 0.2f;
+            break;
+        case 1: // Custom
+        default:
+            return; // Don't update sliders for custom
+    }
+
+    // Update UI sliders
+    adsrAttackSlider.setValue(globalAdsrParams.attack, juce::dontSendNotification);
+    adsrDecaySlider.setValue(globalAdsrParams.decay, juce::dontSendNotification);
+    adsrSustainSlider.setValue(globalAdsrParams.sustain, juce::dontSendNotification);
+    adsrReleaseSlider.setValue(globalAdsrParams.release, juce::dontSendNotification);
 }
 
 void MainComponent::startSequencerPlayback()
@@ -738,7 +1165,7 @@ void MainComponent::stopSequencerPlayback()
     currentStepIndex = 0;
     // Don't clear playhead - keep it at last position
 
-    for (int i = 0; i < kVoiceCalibrationCount; ++i)
+    for (int i = 0; i < kVoiceCount; ++i)
     {
         voiceGateSamplesRemaining[i].store(0);
         voiceGateDigital[i].store(0.0f);
@@ -797,17 +1224,17 @@ void MainComponent::advanceSequencerStep()
     currentStepIndex = (currentStepIndex + 1) % totalCells;
 }
 
-float MainComponent::cellSemitoneToVoltage(const cvseq::GridCell& cell) const
+float MainComponent::cellSemitoneToVoltage(const cvseq::GridCell& cell, int semitoneOffset) const
 {
     constexpr float voltsPerOctaveDigital = 0.1f; // digital units per volt in 1V/oct scaling
     constexpr int semitonesPerOctave = 12;
     const int reference = pitchReferenceSemitones.load();
-    return static_cast<float>(cell.semitones - reference) * (voltsPerOctaveDigital / static_cast<float>(semitonesPerOctave));
+    return static_cast<float>((cell.semitones + semitoneOffset) - reference) * (voltsPerOctaveDigital / static_cast<float>(semitonesPerOctave));
 }
 
 void MainComponent::updateVoiceCalibration(int index, double semitoneOffset)
 {
-    if (index < 0 || index >= kVoiceCalibrationCount)
+    if (index < 0 || index >= kVoiceCount)
         return;
 
     constexpr float voltsPerOctaveDigital = 0.1f;

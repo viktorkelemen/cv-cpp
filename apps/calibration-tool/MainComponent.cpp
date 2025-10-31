@@ -7,7 +7,7 @@ namespace
 {
 constexpr int kMinMidiNote = 60;   // C4
 constexpr int kMaxMidiNote = 84;   // C6
-constexpr int kReferenceMidiNote = 24; // C2 defines 0 V reference
+constexpr int kReferenceMidiNote = 60; // C4 defines 0 V reference
 constexpr float kDigitalPerVolt = 0.1f; // ES-8 needs ~0.1f digital per volt
 constexpr float kSemitoneStep = kDigitalPerVolt / 12.0f;
 } // namespace
@@ -43,7 +43,7 @@ CalibrationMainComponent::CalibrationMainComponent()
     };
     addAndMakeVisible(channelSelector);
 
-    noteHeading.setText("Note (C4–C6)", juce::dontSendNotification);
+    noteHeading.setText("Note (C4-C6)", juce::dontSendNotification);
     noteHeading.setJustificationType(juce::Justification::centredLeft);
     addAndMakeVisible(noteHeading);
 
@@ -58,9 +58,17 @@ CalibrationMainComponent::CalibrationMainComponent()
     };
     addAndMakeVisible(noteSelector);
 
+    enableCvToggle.setClickingTogglesState(true);
+    enableCvToggle.setToggleState(false, juce::dontSendNotification);
     enableCvToggle.onClick = [this]()
     {
-        sendCv.store(enableCvToggle.getToggleState());
+        const bool active = enableCvToggle.getToggleState();
+        if (active)
+            currentDigitalValue.store(digitalValueForMidi(selectedMidiNote.load()));
+        else
+            currentDigitalValue.store(0.0f);
+
+        sendCv.store(active);
         updateStatusLabel();
     };
     addAndMakeVisible(enableCvToggle);
@@ -220,7 +228,9 @@ void CalibrationMainComponent::updateStatusLabel()
 void CalibrationMainComponent::updateNoteSelection(int midiNote)
 {
     selectedMidiNote.store(midiNote);
-    currentDigitalValue.store(digitalValueForMidi(midiNote));
+    const float digitalValue = digitalValueForMidi(midiNote);
+    if (sendCv.load())
+        currentDigitalValue.store(digitalValue);
     updateStatusLabel();
 }
 

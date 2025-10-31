@@ -17,19 +17,27 @@ juce_add_gui_app(cv_sender_app
 )
 
 add_library(cv_core STATIC
-    src/GridModel.cpp
-    src/GridModel.h
+    core/GridModel.cpp
+    core/GridModel.h
+    core/AdsrEnvelope.cpp
+    core/AdsrEnvelope.h
 )
 
-target_include_directories(cv_core PUBLIC src)
+target_include_directories(cv_core PUBLIC core)
 
 target_sources(cv_sender_app
     PRIVATE
-        src/Main.cpp
-        src/MainComponent.cpp
-        src/MainComponent.h
-        src/GridComponent.cpp
-        src/GridComponent.h
+        apps/cv-sender/Main.cpp
+        apps/cv-sender/MainComponent.cpp
+        apps/cv-sender/MainComponent.h
+        apps/cv-sender/GridComponent.cpp
+        apps/cv-sender/GridComponent.h
+)
+
+target_include_directories(cv_sender_app
+    PRIVATE
+        apps/cv-sender
+        core
 )
 
 target_compile_definitions(cv_sender_app
@@ -55,9 +63,14 @@ juce_add_gui_app(es8_calibration_app
 
 target_sources(es8_calibration_app
     PRIVATE
-        calibration-tools/calibration-app/Main.cpp
-        calibration-tools/calibration-app/MainComponent.cpp
-        calibration-tools/calibration-app/MainComponent.h
+        apps/calibration-tool/Main.cpp
+        apps/calibration-tool/MainComponent.cpp
+        apps/calibration-tool/MainComponent.h
+)
+
+target_include_directories(es8_calibration_app
+    PRIVATE
+        apps/calibration-tool
 )
 
 target_compile_definitions(es8_calibration_app

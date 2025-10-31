@@ -7,8 +7,24 @@
 #include <memory>
 #include <random>
 
+#include "AdsrEnvelope.h"
 #include "GridComponent.h"
 #include "GridModel.h"
+
+struct VoiceState
+{
+    bool enabled = true;
+    float bpmRatio = 1.0f;      // Tempo multiplier (0.25× to 4×)
+    float xWeight = 0.5f;       // X-axis weighting for grid navigation
+    float yWeight = 0.5f;       // Y-axis weighting for grid navigation
+    int noteOffset = 0;         // Semitone offset for harmony
+    float density = 1.0f;       // Probability modifier (0-1)
+    int phaseOffset = 0;        // Step offset (-32 to +32)
+
+    // Runtime state
+    int currentStep = 0;
+    double stepAccumulator = 0.0;
+};
 
 enum class ChannelSource
 {
@@ -16,6 +32,10 @@ enum class ChannelSource
     manualCv,
     sequencerPitch1,
     sequencerGate1,
+    sequencerPitch2,
+    sequencerGate2,
+    sequencerPitch3,
+    sequencerGate3,
     clockOut,
 };
 
@@ -44,11 +64,16 @@ private:
     void updateSelectedCellInfo(juce::Point<int> cell);
     void initialiseScaleSelector();
     void initialiseOctaveSelector();
+    void initialiseCellInspector();
+    void updateCellInspectorValues();
+    void initialiseAdsrControls();
+    void applyAdsrPreset(int presetId);
     void startSequencerPlayback();
     void stopSequencerPlayback();
     void timerCallback() override;
     void advanceSequencerStep();
-    float cellSemitoneToVoltage(const cvseq::GridCell& cell) const;
+    void advanceVoiceStep(int voiceIndex, double intervalMs);
+    float cellSemitoneToVoltage(const cvseq::GridCell& cell, int semitoneOffset = 0) const;
     void updateVoiceCalibration(int index, double semitoneOffset);
     void initialiseChannelSelectors();
     void updateChannelAssignment(int channelIndex, int selectionId);
@@ -78,19 +103,48 @@ private:
     juce::Label statusLabel;
     juce::Label selectedCellLabel;
 
+    // Cell Inspector Controls
+    juce::Label cellInspectorTitle;
+    juce::Slider cellProbabilitySlider;
+    juce::Label cellProbabilityLabel;
+    juce::Slider cellVelocitySlider;
+    juce::Label cellVelocityLabel;
+    juce::Slider cellRatchetSlider;
+    juce::Label cellRatchetLabel;
+    juce::ComboBox cellJumpSelector;
+    juce::Label cellJumpLabel;
+    juce::Slider cellCv1Slider;
+    juce::Label cellCv1Label;
+    juce::Slider cellCv2Slider;
+    juce::Label cellCv2Label;
+
+    // ADSR Controls
+    juce::Label adsrTitle;
+    juce::ComboBox adsrPresetSelector;
+    juce::Label adsrPresetLabel;
+    juce::Slider adsrAttackSlider;
+    juce::Label adsrAttackLabel;
+    juce::Slider adsrDecaySlider;
+    juce::Label adsrDecayLabel;
+    juce::Slider adsrSustainSlider;
+    juce::Label adsrSustainLabel;
+    juce::Slider adsrReleaseSlider;
+    juce::Label adsrReleaseLabel;
+
     cvseq::GridModel gridModel;
     cvseq::GridComponent gridComponent;
     std::atomic<float> outputValue { 0.0f };
     std::atomic<float> sequencerOutputValue { 0.0f };
     std::atomic<bool> useSequencerOutput { false };
     int currentStepIndex = 0;
-    static constexpr int kVoiceCalibrationCount = 3;
-    std::array<std::unique_ptr<juce::Slider>, kVoiceCalibrationCount> voiceOffsetSliders;
-    std::array<std::unique_ptr<juce::Label>, kVoiceCalibrationCount> voiceOffsetLabels;
-    std::array<std::atomic<float>, kVoiceCalibrationCount> voiceCalibrationDigital {};
-    std::array<std::atomic<float>, kVoiceCalibrationCount> voicePitchDigital {};
-    std::array<std::atomic<float>, kVoiceCalibrationCount> voiceGateDigital {};
-    std::array<std::atomic<int>, kVoiceCalibrationCount> voiceGateSamplesRemaining {};
+    static constexpr int kVoiceCount = 3;
+    std::array<VoiceState, kVoiceCount> voices;
+    std::array<std::unique_ptr<juce::Slider>, kVoiceCount> voiceOffsetSliders;
+    std::array<std::unique_ptr<juce::Label>, kVoiceCount> voiceOffsetLabels;
+    std::array<std::atomic<float>, kVoiceCount> voiceCalibrationDigital {};
+    std::array<std::atomic<float>, kVoiceCount> voicePitchDigital {};
+    std::array<std::atomic<float>, kVoiceCount> voiceGateDigital {};
+    std::array<std::atomic<int>, kVoiceCount> voiceGateSamplesRemaining {};
 
     static constexpr int kChannelSelectorCount = 8;
     std::array<std::unique_ptr<juce::Label>, kChannelSelectorCount> channelSelectorLabels;
@@ -102,12 +156,15 @@ private:
     double currentSampleRate = 48000.0;
     int gateHoldSamples = 480;
     int clockHoldSamples = 240;
-    std::atomic<int> pitchReferenceSemitones { 24 }; // default C2 reference
+    std::atomic<int> pitchReferenceSemitones { 48 }; // default C4 reference
     std::atomic<float> previewPhase { 0.0f };
     std::atomic<float> previewFrequency { 0.0f };
     std::atomic<int> previewSamplesRemaining { 0 };
     std::atomic<bool> previewCvActive { false };
     std::mt19937 rng;
+
+    cvseq::AdsrParameters globalAdsrParams;
+    std::array<cvseq::AdsrEnvelope, kVoiceCount> voiceEnvelopes;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MainComponent)
 };

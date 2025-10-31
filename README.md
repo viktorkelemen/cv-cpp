@@ -1,8 +1,16 @@
-# CV Sender JUCE Example
+# CV CV Tools
 
-This minimal JUCE app exposes a GUI that lets you pick your audio device and
-toggle a constant CV-like DC output. It is meant as a starting point for
-driving modular gear from a DC-coupled interface.
+This repository now hosts two JUCE applications that target DC-coupled audio
+interfaces such as the Expert Sleepers ES-8.
+
+- `apps/cv-sender` – the original grid-based sequencer that can stream constant
+  CV, gates, and clock pulses to multiple outputs. The default octave now maps
+  0 V to C4 so it lines up with the calibration tool.
+- `apps/calibration-tool` – a lightweight utility that parks an ES-8 output at a
+  precise 1 V/oct note (C4–C6), mapping 0 V to C4 to match common Eurorack gear.
+
+Both apps share supporting code under `core/` (currently the grid model) and use
+the common tests in `tests/`.
 
 ## Prerequisites
 
@@ -14,23 +22,18 @@ driving modular gear from a DC-coupled interface.
 
 ```bash
 cmake -S . -B build -DJUCE_DIR=/path/to/JUCE
+# build everything (cv_sender_app, es8_calibration_app, tests)
 cmake --build build
+
+# or target a single app
+cmake --build build --target cv_sender_app
+cmake --build build --target es8_calibration_app
 ```
 
-On macOS the resulting app bundle appears at `build/cv_sender_app_artefacts/Debug/CV Sender.app`.
+On macOS the resulting app bundles appear under `build/*_artefacts/Debug/`.
 
-## How it Works
+- `cv_sender_app_artefacts/Debug/CV Sender.app`
+- `es8_calibration_app_artefacts/Debug/ES-8 Calibration Tool.app`
 
-- The main window embeds JUCE's `AudioDeviceSelectorComponent`, so you can
-  switch between any audio devices the system exposes.
-- Toggling the **Send CV** button pushes a constant `+1.0f` value through every
-  active output channel in the audio callback, mimicking a high CV level.
-- Stop the stream or toggle the button off to drop the output back to `0.0f`.
-- Grid cells now show their note name, and the sidebar lets you route each of up to
-  eight hardware outputs (e.g. an ES-8) to the sequencer's pitch lane, gate pulses (~8 V),
-  clock pulse, or manual CV source with per-voice calibration offsets.
-- Pick the base octave (default C2) so the CV reference lands where you expect on your
-  oscillators; the octave selector shifts both the grid labels and the outgoing voltage.
-
-Extend this by replacing the constant with envelopes, LFO shapes, or other DSP
-blocks, and by exposing more controls in the GUI.
+Each app has its own README-worthy behaviour inside `apps/<name>/` with
+opportunities to extend or specialise further.
