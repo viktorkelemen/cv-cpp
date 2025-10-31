@@ -93,6 +93,7 @@ private:
     juce::AudioDeviceSelectorComponent deviceSelector;
     juce::TextButton testAudioButton { "Test Audio" };
     juce::TextButton sendCvButton { "Send CV" };
+    juce::ToggleButton sineWaveOutputButton { "Sine Wave Audio Output" };
     juce::TextButton startSequencerButton { "Start Sequencer" };
     juce::TextButton randomizeButton { "Randomize Grid" };
     juce::Slider bpmSlider;
@@ -183,6 +184,9 @@ private:
     std::atomic<int> previewSamplesRemaining { 0 };
     std::atomic<bool> previewCvActive { false };
     std::mt19937 rng;
+
+    std::atomic<bool> sineWaveOutputEnabled { false };
+    std::array<double, kVoiceCount> sinePhases { 0.0, 0.0, 0.0 };
 
     cvseq::AdsrParameters globalAdsrParams;
     std::array<cvseq::AdsrEnvelope, kVoiceCount> voiceEnvelopes;

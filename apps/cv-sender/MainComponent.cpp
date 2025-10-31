@@ -54,6 +54,16 @@ MainComponent::MainComponent()
     };
     sidebarContent.addAndMakeVisible(testAudioButton);
 
+    sineWaveOutputButton.setToggleState(false, juce::dontSendNotification);
+    sineWaveOutputButton.onClick = [this]()
+    {
+        sineWaveOutputEnabled.store(sineWaveOutputButton.getToggleState());
+        // Reset phases when toggling
+        for (auto& phase : sinePhases)
+            phase = 0.0;
+    };
+    sidebarContent.addAndMakeVisible(sineWaveOutputButton);
+
     sendCvButton.setClickingTogglesState(true);
     sendCvButton.onClick = [this]()
     {
@@ -323,6 +333,9 @@ void MainComponent::resized()
     y += deviceSelectorHeight + gapMedium;
 
     testAudioButton.setBounds(0, y, contentWidth, controlHeight);
+    y += controlHeight + gapMedium;
+
+    sineWaveOutputButton.setBounds(0, y, contentWidth, controlHeight);
     y += controlHeight + gapMedium;
 
     {
@@ -643,6 +656,55 @@ void MainComponent::audioDeviceIOCallbackWithContext(const float* const* inputCh
 
         if (auto* channelData = outputChannelData[channel])
             juce::FloatVectorOperations::fill(channelData, juce::jlimit(-1.0f, 1.0f, sampleValue), numSamples);
+    }
+
+    // Generate sine wave audio output if enabled
+    if (sineWaveOutputEnabled.load() && numOutputChannels > 0 && cvActive)
+    {
+        const double sampleRate = currentSampleRate;
+        constexpr double twoPi = 2.0 * 3.14159265358979323846;
+        constexpr double c4Frequency = 261.626; // C4 reference frequency
+
+        // Mix all active voices into the first output channel
+        if (auto* channelData = outputChannelData[0])
+        {
+            for (int sample = 0; sample < numSamples; ++sample)
+            {
+                float mixedSample = 0.0f;
+                int activeVoiceCount = 0;
+
+                for (int voice = 0; voice < kVoiceCount; ++voice)
+                {
+                    if (voices[voice].enabled && voiceGates[voice] > 0.01f)
+                    {
+                        // Convert CV voltage to frequency (1V/oct standard)
+                        // voicePitches is in digital units where 0.1 = 1V
+                        const float volts = voicePitches[voice] * 10.0f; // Convert to volts
+                        const double frequency = c4Frequency * std::pow(2.0, volts);
+
+                        // Generate sine wave sample
+                        const float sineSample = static_cast<float>(std::sin(sinePhases[voice]));
+
+                        // Apply gate envelope
+                        mixedSample += sineSample * voiceGates[voice] * 0.3f; // Scale down to avoid clipping
+
+                        // Advance phase
+                        sinePhases[voice] += twoPi * frequency / sampleRate;
+                        if (sinePhases[voice] >= twoPi)
+                            sinePhases[voice] -= twoPi;
+
+                        activeVoiceCount++;
+                    }
+                }
+
+                // Normalize by number of active voices
+                if (activeVoiceCount > 0)
+                    mixedSample /= std::sqrt(static_cast<float>(activeVoiceCount));
+
+                // Mix with existing channel data (don't replace CV output)
+                channelData[sample] = juce::jlimit(-1.0f, 1.0f, channelData[sample] + mixedSample);
+            }
+        }
     }
 
     if (!isCvModeActive())
