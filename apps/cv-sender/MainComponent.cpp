@@ -199,6 +199,8 @@ MainComponent::MainComponent()
         voicePitchDigital[i].store(0.0f);
         voiceGateDigital[i].store(0.0f);
         voiceGateSamplesRemaining[i].store(0);
+        voiceNoteOnPending[i].store(false);
+        voiceNoteOffPending[i].store(false);
 
         auto label = std::make_unique<juce::Label>();
         label->setJustificationType(juce::Justification::centredLeft);
@@ -843,6 +845,18 @@ void MainComponent::updateGateAndClockTimers(int samplesPerBlock)
 
     for (int i = 0; i < kVoiceCount; ++i)
     {
+        // Handle note on/off signals from timer thread (thread-safe)
+        if (voiceNoteOnPending[i].load())
+        {
+            voiceEnvelopes[i].noteOn();
+            voiceNoteOnPending[i].store(false);
+        }
+        if (voiceNoteOffPending[i].load())
+        {
+            voiceEnvelopes[i].noteOff();
+            voiceNoteOffPending[i].store(false);
+        }
+
         const int remaining = voiceGateSamplesRemaining[i].load();
 
         // Process ADSR envelope for each sample
@@ -865,10 +879,10 @@ void MainComponent::updateGateAndClockTimers(int samplesPerBlock)
             const int newRemaining = std::max(0, remaining - samplesPerBlock);
             voiceGateSamplesRemaining[i].store(newRemaining);
 
-            // Trigger note off when gate time expires
+            // Signal note off when gate time expires
             if (newRemaining == 0)
             {
-                voiceEnvelopes[i].noteOff();
+                voiceNoteOffPending[i].store(true);
                 if (i == 0)
                     previewCvActive.store(false);
             }
@@ -1493,8 +1507,8 @@ void MainComponent::advanceVoiceStep(int voiceIndex, double intervalMs)
 
     if (triggered)
     {
-        // Trigger ADSR envelope
-        voiceEnvelopes[voiceIndex].noteOn();
+        // Signal audio thread to trigger ADSR envelope
+        voiceNoteOnPending[voiceIndex].store(true);
         voiceGateSamplesRemaining[voiceIndex].store(std::max(1, gateHoldSamples));
         voiceGateDigital[voiceIndex].store(kGateHighVoltage);
     }

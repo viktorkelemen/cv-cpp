@@ -162,6 +162,8 @@ private:
     std::array<std::atomic<float>, kVoiceCount> voicePitchDigital {};
     std::array<std::atomic<float>, kVoiceCount> voiceGateDigital {};
     std::array<std::atomic<int>, kVoiceCount> voiceGateSamplesRemaining {};
+    std::array<std::atomic<bool>, kVoiceCount> voiceNoteOnPending {};
+    std::array<std::atomic<bool>, kVoiceCount> voiceNoteOffPending {};
 
     static constexpr int kChannelSelectorCount = 8;
     std::array<std::unique_ptr<juce::Label>, kChannelSelectorCount> channelSelectorLabels;
