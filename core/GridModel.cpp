@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <functional>
 #include <stdexcept>
 #include <unordered_map>
 
@@ -142,37 +143,91 @@ const GridCell& GridModel::cellAt(int x, int y) const
     return cells_[indexFor(x, y, width_)];
 }
 
-void GridModel::randomize(std::mt19937& rng)
+void GridModel::randomizeCellParameters(std::mt19937& rng, GridCell& cell)
 {
     std::uniform_real_distribution<float> unit(0.0f, 1.0f);
     const auto& scale = resolveScale();
     const int octaveRange = std::max(octaveRange_, 1);
     const int scaleSize = static_cast<int>(scale.size());
 
+    const float roll = unit(rng);
+    cell.probability = clamp01(1.0f - std::pow(roll, 2.0f));
+    cell.velocity = clamp01(0.5f + (unit(rng) * 0.5f));
+
+    const int noteIndex = static_cast<int>(unit(rng) * scaleSize) % scaleSize;
+    const int octave = static_cast<int>(unit(rng) * static_cast<float>(octaveRange)) + startOctave_;
+    cell.semitones = scale[noteIndex] + (octave * 12);
+
+    cell.cv1 = clamp01(unit(rng) * 0.7f);
+    cell.cv2 = clamp01(unit(rng) * 0.7f);
+
+    cell.ratchetCount = unit(rng) < 0.85f ? 1 : (static_cast<int>(unit(rng) * 3.0f) + 2);
+
+    if (allowJumps_)
+        cell.jumpBackSteps = randomJumpSteps(rng);
+    else
+        cell.jumpBackSteps = 0;
+}
+
+void GridModel::randomize(std::mt19937& rng)
+{
     for (int y = 0; y < height_; ++y)
     {
         for (int x = 0; x < width_; ++x)
         {
             GridCell& cell = cells_[indexFor(x, y, width_)];
-
             cell.active = true;
-            const float roll = unit(rng);
-            cell.probability = clamp01(1.0f - std::pow(roll, 2.0f));
-            cell.velocity = clamp01(0.5f + (unit(rng) * 0.5f));
+            randomizeCellParameters(rng, cell);
+        }
+    }
+}
 
-            const int noteIndex = static_cast<int>(unit(rng) * scaleSize) % scaleSize;
-            const int octave = static_cast<int>(unit(rng) * static_cast<float>(octaveRange)) + startOctave_;
-            cell.semitones = scale[noteIndex] + (octave * 12);
+void GridModel::randomizeWithPattern(std::mt19937& rng, RandomizationPattern pattern, int depth)
+{
+    // First, reset all cells to inactive
+    for (auto& cell : cells_)
+    {
+        cell.active = false;
+    }
 
-            cell.cv1 = clamp01(unit(rng) * 0.7f);
-            cell.cv2 = clamp01(unit(rng) * 0.7f);
+    // Generate pattern-based activation
+    switch (pattern)
+    {
+        case RandomizationPattern::Random:
+            randomize(rng);
+            return;
 
-            cell.ratchetCount = unit(rng) < 0.85f ? 1 : (static_cast<int>(unit(rng) * 3.0f) + 2);
+        case RandomizationPattern::CantorDust:
+            generateCantorDust(rng, depth);
+            break;
 
-            if (allowJumps_)
-                cell.jumpBackSteps = randomJumpSteps(rng);
-            else
-                cell.jumpBackSteps = 0;
+        case RandomizationPattern::LSystemRows:
+            generateLSystem(rng, depth, true, false);
+            break;
+
+        case RandomizationPattern::LSystemColumns:
+            generateLSystem(rng, depth, false, true);
+            break;
+
+        case RandomizationPattern::LSystemCrosshatch:
+            generateLSystem(rng, depth, true, true);
+            break;
+
+        case RandomizationPattern::LogisticRows:
+            generateLogisticMap(rng);
+            break;
+
+        case RandomizationPattern::HenonMap:
+            generateHenonMap(rng);
+            break;
+    }
+
+    // Randomize parameters for active cells
+    for (auto& cell : cells_)
+    {
+        if (cell.active)
+        {
+            randomizeCellParameters(rng, cell);
         }
     }
 }
@@ -238,6 +293,163 @@ const std::vector<int>& GridModel::resolveScale() const
     if (it != table.end())
         return it->second;
     return fallbackScale();
+}
+
+void GridModel::generateCantorDust(std::mt19937& rng, int depth)
+{
+    std::uniform_real_distribution<float> unit(0.0f, 1.0f);
+
+    // Cantor set-based pattern generation
+    std::vector<bool> pattern(width_, false);
+    pattern[0] = true;
+    pattern[width_ - 1] = true;
+
+    // Recursively subdivide
+    std::function<void(int, int, int)> subdivide = [&](int left, int right, int currentDepth)
+    {
+        if (currentDepth >= depth || right - left < 3)
+            return;
+
+        int third = (right - left) / 3;
+        int mid1 = left + third;
+        int mid2 = right - third;
+
+        // Remove middle third
+        for (int i = mid1; i < mid2; ++i)
+            pattern[i] = false;
+
+        // Activate boundaries
+        pattern[mid1] = true;
+        pattern[mid2] = true;
+
+        subdivide(left, mid1, currentDepth + 1);
+        subdivide(mid2, right, currentDepth + 1);
+    };
+
+    subdivide(0, width_, 0);
+
+    // Apply pattern to grid
+    for (int y = 0; y < height_; ++y)
+    {
+        for (int x = 0; x < width_; ++x)
+        {
+            if (pattern[x] && unit(rng) > 0.3f)
+            {
+                cells_[indexFor(x, y, width_)].active = true;
+            }
+        }
+    }
+}
+
+void GridModel::generateLSystem(std::mt19937& rng, int iterations, bool rows, bool columns)
+{
+    std::uniform_real_distribution<float> unit(0.0f, 1.0f);
+
+    // Simple L-system: A -> AB, B -> A
+    std::string axiom = "A";
+    std::string current = axiom;
+
+    for (int i = 0; i < iterations; ++i)
+    {
+        std::string next;
+        for (char c : current)
+        {
+            if (c == 'A')
+                next += "AB";
+            else if (c == 'B')
+                next += "A";
+        }
+        current = next;
+    }
+
+    // Map L-system string to pattern
+    std::vector<bool> pattern;
+    for (char c : current)
+    {
+        pattern.push_back(c == 'A');
+    }
+
+    if (rows)
+    {
+        for (int y = 0; y < height_; ++y)
+        {
+            for (int x = 0; x < width_ && x < static_cast<int>(pattern.size()); ++x)
+            {
+                if (pattern[x])
+                {
+                    cells_[indexFor(x, y, width_)].active = true;
+                }
+            }
+        }
+    }
+
+    if (columns)
+    {
+        for (int x = 0; x < width_; ++x)
+        {
+            for (int y = 0; y < height_ && y < static_cast<int>(pattern.size()); ++y)
+            {
+                if (pattern[y])
+                {
+                    cells_[indexFor(x, y, width_)].active = true;
+                }
+            }
+        }
+    }
+}
+
+void GridModel::generateLogisticMap(std::mt19937& rng)
+{
+    std::uniform_real_distribution<float> rDist(3.5f, 4.0f);
+    const float r = rDist(rng);  // Chaos parameter
+    float x = 0.5f;  // Initial condition
+
+    for (int y = 0; y < height_; ++y)
+    {
+        // Generate a sequence for this row
+        for (int i = 0; i < width_; ++i)
+        {
+            x = r * x * (1.0f - x);  // Logistic map iteration
+
+            if (x > 0.5f)  // Threshold for activation
+            {
+                cells_[indexFor(i, y, width_)].active = true;
+            }
+        }
+    }
+}
+
+void GridModel::generateHenonMap(std::mt19937& rng)
+{
+    std::uniform_real_distribution<float> unit(0.0f, 1.0f);
+
+    // Hénon map parameters
+    const double a = 1.4;
+    const double b = 0.3;
+
+    double x = unit(rng) * 0.4 - 0.2;
+    double y = unit(rng) * 0.4 - 0.2;
+
+    const int maxIterations = width_ * height_ * 2;
+
+    for (int i = 0; i < maxIterations; ++i)
+    {
+        // Hénon map equations
+        double xNext = 1.0 - a * x * x + y;
+        double yNext = b * x;
+
+        x = xNext;
+        y = yNext;
+
+        // Map to grid coordinates
+        int gridX = static_cast<int>((x + 2.0) / 4.0 * width_);
+        int gridY = static_cast<int>((y + 2.0) / 4.0 * height_);
+
+        if (gridX >= 0 && gridX < width_ && gridY >= 0 && gridY < height_)
+        {
+            cells_[indexFor(gridX, gridY, width_)].active = true;
+        }
+    }
 }
 
 } // namespace cvseq

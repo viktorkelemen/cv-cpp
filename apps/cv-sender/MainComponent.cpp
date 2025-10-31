@@ -84,13 +84,52 @@ MainComponent::MainComponent()
 
     randomizeButton.onClick = [this]()
     {
-        gridModel.randomize(rng);
+        const int patternId = patternSelector.getSelectedId();
+        const int depth = static_cast<int>(patternDepthSlider.getValue());
+
+        cvseq::RandomizationPattern pattern = cvseq::RandomizationPattern::Random;
+        switch (patternId)
+        {
+            case 1: pattern = cvseq::RandomizationPattern::Random; break;
+            case 2: pattern = cvseq::RandomizationPattern::CantorDust; break;
+            case 3: pattern = cvseq::RandomizationPattern::LSystemRows; break;
+            case 4: pattern = cvseq::RandomizationPattern::LSystemColumns; break;
+            case 5: pattern = cvseq::RandomizationPattern::LSystemCrosshatch; break;
+            case 6: pattern = cvseq::RandomizationPattern::LogisticRows; break;
+            case 7: pattern = cvseq::RandomizationPattern::HenonMap; break;
+        }
+
+        gridModel.randomizeWithPattern(rng, pattern, depth);
         gridComponent.refresh();
         currentStepIndex = 0;
         gridComponent.setPlayheadCell({ -1, -1 });
         updateSelectedCellInfo(gridComponent.getSelectedCell());
     };
     sidebarContent.addAndMakeVisible(randomizeButton);
+
+    patternLabel.setText("Pattern Type", juce::dontSendNotification);
+    patternLabel.setJustificationType(juce::Justification::centredLeft);
+    sidebarContent.addAndMakeVisible(patternLabel);
+
+    patternSelector.addItem("Random", 1);
+    patternSelector.addItem("Cantor Dust", 2);
+    patternSelector.addItem("L-System (Rows)", 3);
+    patternSelector.addItem("L-System (Columns)", 4);
+    patternSelector.addItem("L-System (Crosshatch)", 5);
+    patternSelector.addItem("Logistic Map", 6);
+    patternSelector.addItem("Hénon Map", 7);
+    patternSelector.setSelectedId(1);
+    sidebarContent.addAndMakeVisible(patternSelector);
+
+    patternDepthLabel.setText("Depth/Iterations", juce::dontSendNotification);
+    patternDepthLabel.setJustificationType(juce::Justification::centredLeft);
+    sidebarContent.addAndMakeVisible(patternDepthLabel);
+
+    patternDepthSlider.setSliderStyle(juce::Slider::LinearHorizontal);
+    patternDepthSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 50, 20);
+    patternDepthSlider.setRange(1, 8, 1);
+    patternDepthSlider.setValue(3);
+    sidebarContent.addAndMakeVisible(patternDepthSlider);
 
     scaleLabel.setText("Scale", juce::dontSendNotification);
     scaleLabel.setJustificationType(juce::Justification::centredLeft);
@@ -274,6 +313,22 @@ void MainComponent::resized()
 
     randomizeButton.setBounds(0, y, contentWidth, controlHeight);
     y += controlHeight + gapMedium;
+
+    {
+        juce::Rectangle<int> row(0, y, contentWidth, controlHeight);
+        patternLabel.setBounds(row.removeFromLeft(90));
+        row.removeFromLeft(gapSmall);
+        patternSelector.setBounds(row);
+        y += controlHeight + gapSmall;
+    }
+
+    {
+        juce::Rectangle<int> row(0, y, contentWidth, controlHeight);
+        patternDepthLabel.setBounds(row.removeFromLeft(120));
+        row.removeFromLeft(gapSmall);
+        patternDepthSlider.setBounds(row);
+        y += controlHeight + gapMedium;
+    }
 
     {
         juce::Rectangle<int> row(0, y, contentWidth, controlHeight);

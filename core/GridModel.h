@@ -8,6 +8,17 @@
 namespace cvseq
 {
 
+enum class RandomizationPattern
+{
+    Random,
+    CantorDust,
+    LSystemRows,
+    LSystemColumns,
+    LSystemCrosshatch,
+    LogisticRows,
+    HenonMap
+};
+
 struct GridCell
 {
     bool active = true;
@@ -56,6 +67,7 @@ public:
     const GridCell& cellAt(int x, int y) const;
 
     void randomize(std::mt19937& rng);
+    void randomizeWithPattern(std::mt19937& rng, RandomizationPattern pattern, int depth = 3);
     void reset();
 
 private:
@@ -64,6 +76,13 @@ private:
     static double clampBpm(double value) noexcept;
     int randomJumpSteps(std::mt19937& rng) const;
     const std::vector<int>& resolveScale() const;
+
+    // Pattern generators
+    void generateCantorDust(std::mt19937& rng, int depth);
+    void generateLSystem(std::mt19937& rng, int iterations, bool rows, bool columns);
+    void generateLogisticMap(std::mt19937& rng);
+    void generateHenonMap(std::mt19937& rng);
+    void randomizeCellParameters(std::mt19937& rng, GridCell& cell);
 
     int width_ = 0;
     int height_ = 0;

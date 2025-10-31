@@ -95,6 +95,10 @@ private:
     juce::TextButton sendCvButton { "Send CV" };
     juce::TextButton startSequencerButton { "Start Sequencer" };
     juce::TextButton randomizeButton { "Randomize Grid" };
+    juce::ComboBox patternSelector;
+    juce::Label patternLabel;
+    juce::Slider patternDepthSlider;
+    juce::Label patternDepthLabel;
     juce::ComboBox scaleSelector;
     juce::Label scaleLabel;
     juce::ComboBox octaveSelector;
