@@ -83,6 +83,10 @@ target_sources(zero_ctrl_app
         apps/zero-ctrl/Main.cpp
         apps/zero-ctrl/MainComponent.cpp
         apps/zero-ctrl/MainComponent.h
+        apps/zero-ctrl/StepButton.cpp
+        apps/zero-ctrl/StepButton.h
+        apps/zero-ctrl/LedMeter.cpp
+        apps/zero-ctrl/LedMeter.h
 )
 
 target_include_directories(zero_ctrl_app

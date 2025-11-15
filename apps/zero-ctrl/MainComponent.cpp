@@ -13,23 +13,8 @@ MainComponent::MainComponent()
     // Set up audio device manager
     deviceManager_.initialiseWithDefaultDevices(0, 8);  // 0 inputs, 8 outputs for ES-8
 
-    // Try to select ES-8 if available
-    auto deviceType = deviceManager_.getCurrentDeviceTypeObject();
-    if (deviceType != nullptr)
-    {
-        auto deviceNames = deviceType->getDeviceNames();
-        for (const auto& name : deviceNames)
-        {
-            if (name.contains("ES-8") || name.contains("Expert Sleepers"))
-            {
-                juce::AudioDeviceManager::AudioDeviceSetup setup;
-                deviceManager_.getAudioDeviceSetup(setup);
-                setup.outputDeviceName = name;
-                deviceManager_.setAudioDeviceSetup(setup, true);
-                break;
-            }
-        }
-    }
+    // Populate device list
+    updateAudioDeviceList();
 
     deviceManager_.addAudioCallback(this);
 
@@ -47,8 +32,34 @@ MainComponent::~MainComponent()
 
 void MainComponent::initialiseControls()
 {
+    // Create 8 step buttons (touchplate style)
+    for (int i = 0; i < 8; ++i)
+    {
+        stepButtons_[i] = std::make_unique<StepButton>(i + 1);
+        addAndMakeVisible(stepButtons_[i].get());
+
+        stepButtons_[i]->onClick = [this, i](int step)
+        {
+            // Toggle step active/inactive
+            auto state = model_.getStepState(i);
+            state.active = !state.active;
+            model_.setStepState(i, state);
+        };
+    }
+
+    // Create 8 LED meters for CV outputs
+    const char* meterLabels[] = {"PITCH", "GATE", "TIME", "STRN", "CH5", "CH6", "CH7", "CH8"};
+    for (int i = 0; i < 8; ++i)
+    {
+        cvMeters_[i] = std::make_unique<LedMeter>(meterLabels[i]);
+        addAndMakeVisible(cvMeters_[i].get());
+        cvMeters_[i]->setRange(-5.0f, 5.0f);  // -5V to +5V range
+    }
+
     // Play/Stop button
     addAndMakeVisible(playStopButton_);
+    playStopButton_.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF2A2A2A));
+    playStopButton_.setColour(juce::TextButton::textColourOffId, juce::Colour(0xFFE8E0D5));
     playStopButton_.onClick = [this]()
     {
         if (model_.isRunning())
@@ -125,81 +136,122 @@ void MainComponent::initialiseControls()
     statusLabel_.setText("Ready", juce::dontSendNotification);
     statusLabel_.setJustificationType(juce::Justification::centred);
 
-    // Step indicator
-    addAndMakeVisible(stepIndicatorLabel_);
-    stepIndicatorLabel_.setText("Step: 1", juce::dontSendNotification);
-    stepIndicatorLabel_.setJustificationType(juce::Justification::centred);
-    stepIndicatorLabel_.setFont(juce::Font(24.0f, juce::Font::bold));
+    // Remove old step indicator - now using step buttons
+
+    // Audio device selector
+    addAndMakeVisible(audioDeviceSelector_);
+    audioDeviceSelector_.onChange = [this]()
+    {
+        selectAudioDevice(audioDeviceSelector_.getSelectedItemIndex());
+    };
+
+    addAndMakeVisible(audioDeviceLabel_);
+    audioDeviceLabel_.setText("Audio Device", juce::dontSendNotification);
+    audioDeviceLabel_.attachToComponent(&audioDeviceSelector_, true);
+
+    // Refresh devices button
+    addAndMakeVisible(refreshDevicesButton_);
+    refreshDevicesButton_.onClick = [this]()
+    {
+        updateAudioDeviceList();
+    };
 }
 
 void MainComponent::resized()
 {
-    auto area = getLocalBounds().reduced(20);
+    auto area = getLocalBounds();
 
-    // Title area
-    auto titleArea = area.removeFromTop(40);
-    stepIndicatorLabel_.setBounds(titleArea);
+    // Top section: Step buttons (touchplates)
+    auto stepArea = area.removeFromTop(200);
+    stepArea = stepArea.reduced(20, 30);
 
-    area.removeFromTop(10);
+    int stepWidth = stepArea.getWidth() / 8;
+    for (int i = 0; i < 8; ++i)
+    {
+        auto buttonBounds = stepArea.removeFromLeft(stepWidth).reduced(5);
+        stepButtons_[i]->setBounds(buttonBounds);
+    }
+
+    // Bottom section: Controls and meters
+    auto bottomArea = area.reduced(20, 10);
+
+    // Left side: LED Meters (8 channels)
+    auto metersArea = bottomArea.removeFromLeft(480);
+    int meterWidth = metersArea.getWidth() / 8;
+    for (int i = 0; i < 8; ++i)
+    {
+        auto meterBounds = metersArea.removeFromLeft(meterWidth).reduced(4);
+        cvMeters_[i]->setBounds(meterBounds);
+    }
+
+    bottomArea.removeFromLeft(20);  // Spacing
+
+    // Right side: Transport controls
+    auto controlsArea = bottomArea;
 
     // Play/Stop button
-    auto buttonArea = area.removeFromTop(40);
-    playStopButton_.setBounds(buttonArea.removeFromLeft(200));
+    auto buttonArea = controlsArea.removeFromTop(50);
+    playStopButton_.setBounds(buttonArea.reduced(0, 5));
 
-    area.removeFromTop(20);
+    controlsArea.removeFromTop(10);
 
     // BPM slider
-    auto bpmArea = area.removeFromTop(40);
-    bpmArea.removeFromLeft(80);  // Space for label
-    bpmSlider_.setBounds(bpmArea.removeFromLeft(300));
+    auto bpmArea = controlsArea.removeFromTop(40);
+    bpmLabel_.setBounds(bpmArea.removeFromLeft(60));
+    bpmSlider_.setBounds(bpmArea);
 
-    area.removeFromTop(10);
+    controlsArea.removeFromTop(5);
 
     // Direction selector
-    auto dirArea = area.removeFromTop(40);
-    dirArea.removeFromLeft(80);
-    directionSelector_.setBounds(dirArea.removeFromLeft(200));
+    auto dirArea = controlsArea.removeFromTop(35);
+    directionLabel_.setBounds(dirArea.removeFromLeft(80));
+    directionSelector_.setBounds(dirArea);
 
-    area.removeFromTop(10);
+    controlsArea.removeFromTop(5);
 
     // Sequence length selector
-    auto lengthArea = area.removeFromTop(40);
-    lengthArea.removeFromLeft(80);
-    sequenceLengthSelector_.setBounds(lengthArea.removeFromLeft(200));
+    auto lengthArea = controlsArea.removeFromTop(35);
+    sequenceLengthLabel_.setBounds(lengthArea.removeFromLeft(80));
+    sequenceLengthSelector_.setBounds(lengthArea);
 
-    area.removeFromTop(20);
+    controlsArea.removeFromTop(10);
+
+    // Audio device selector
+    auto deviceArea = controlsArea.removeFromTop(35);
+    audioDeviceLabel_.setBounds(deviceArea.removeFromLeft(100));
+    auto deviceControls = deviceArea;
+    audioDeviceSelector_.setBounds(deviceControls.removeFromLeft(deviceControls.getWidth() - 120));
+    refreshDevicesButton_.setBounds(deviceControls.reduced(2, 0));
+
+    controlsArea.removeFromTop(5);
 
     // Status at bottom
-    auto statusArea = area.removeFromBottom(40);
-    statusLabel_.setBounds(statusArea);
+    statusLabel_.setBounds(controlsArea.removeFromTop(25));
 }
 
 void MainComponent::paint(juce::Graphics& g)
 {
-    g.fillAll(getLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId));
+    // Make Noise inspired dark panel background
+    g.fillAll(juce::Colour(0xFF1A1A1A));
 
-    g.setColour(juce::Colours::white);
-    g.setFont(juce::Font(16.0f));
+    // Subtle gradient for depth
+    juce::ColourGradient gradient(
+        juce::Colour(0xFF222222), 0, 0,
+        juce::Colour(0xFF1A1A1A), 0, static_cast<float>(getHeight()),
+        false
+    );
+    g.setGradientFill(gradient);
+    g.fillAll();
 
-    // Draw CV output values
-    auto area = getLocalBounds().reduced(20);
-    area.removeFromTop(300);  // Skip the control area
+    // Draw title at top
+    auto titleArea = getLocalBounds().removeFromTop(30);
+    g.setColour(juce::Colour(0xFFE8E0D5));
+    g.setFont(juce::Font(18.0f, juce::Font::bold));
+    g.drawText("ZERO CTRL", titleArea, juce::Justification::centred);
 
-    g.drawText("CV Outputs:", area.removeFromTop(30), juce::Justification::left);
-
-    float pitch = currentPitchCv_.load(std::memory_order_relaxed);
-    float gate = currentGateCv_.load(std::memory_order_relaxed);
-    float time = currentTimeCv_.load(std::memory_order_relaxed);
-    float strength = currentStrengthCv_.load(std::memory_order_relaxed);
-
-    g.drawText("CH1 (Pitch):    " + juce::String(pitch, 3) + " V",
-               area.removeFromTop(25), juce::Justification::left);
-    g.drawText("CH2 (Gate):     " + juce::String(gate, 3) + " V",
-               area.removeFromTop(25), juce::Justification::left);
-    g.drawText("CH3 (Time):     " + juce::String(time, 3) + " V",
-               area.removeFromTop(25), juce::Justification::left);
-    g.drawText("CH4 (Strength): " + juce::String(strength, 3) + " V",
-               area.removeFromTop(25), juce::Justification::left);
+    // Draw separator line
+    g.setColour(juce::Colours::black.withAlpha(0.5f));
+    g.drawHorizontalLine(titleArea.getBottom(), 0, static_cast<float>(getWidth()));
 }
 
 void MainComponent::audioDeviceIOCallbackWithContext(
@@ -325,9 +377,33 @@ void MainComponent::timerCallback()
     // Update UI
     updatePlayButtonState();
 
-    // Update step indicator
-    int step = currentStepForDisplay_.load(std::memory_order_relaxed);
-    stepIndicatorLabel_.setText("Step: " + juce::String(step + 1), juce::dontSendNotification);
+    // Update step buttons
+    int currentStep = currentStepForDisplay_.load(std::memory_order_relaxed);
+    for (int i = 0; i < 8; ++i)
+    {
+        stepButtons_[i]->setCurrent(i == currentStep);
+
+        // Update active state from model
+        auto state = model_.getStepState(i);
+        stepButtons_[i]->setActive(state.active);
+    }
+
+    // Update LED meters with current CV values
+    float pitch = currentPitchCv_.load(std::memory_order_relaxed);
+    float gate = currentGateCv_.load(std::memory_order_relaxed);
+    float time = currentTimeCv_.load(std::memory_order_relaxed);
+    float strength = currentStrengthCv_.load(std::memory_order_relaxed);
+
+    cvMeters_[0]->setValue(pitch);    // Pitch: -5V to +5V
+    cvMeters_[1]->setValue(gate);     // Gate: 0V to 5V
+    cvMeters_[2]->setValue(time);     // Time: 0V to 5V
+    cvMeters_[3]->setValue(strength); // Strength: 0V to 5V
+
+    // CH5-8 currently unused, set to 0
+    for (int i = 4; i < 8; ++i)
+    {
+        cvMeters_[i]->setValue(0.0f);
+    }
 
     // Check for audio thread errors
     if (cvseq::ErrorHandler::hasAudioThreadError())
@@ -335,23 +411,21 @@ void MainComponent::timerCallback()
         statusLabel_.setText("Audio Error!", juce::dontSendNotification);
         statusLabel_.setColour(juce::Label::textColourId, juce::Colours::red);
     }
-
-    // Trigger repaint for CV display
-    repaint();
 }
 
 void MainComponent::updatePlayButtonState()
 {
     if (model_.isRunning())
     {
-        playStopButton_.setButtonText("Stop");
-        playStopButton_.setColour(juce::TextButton::buttonColourId, juce::Colours::darkred);
+        playStopButton_.setButtonText("■ STOP");
+        playStopButton_.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF8B0000));
+        playStopButton_.setColour(juce::TextButton::textColourOffId, juce::Colours::white);
     }
     else
     {
-        playStopButton_.setButtonText("Start");
-        playStopButton_.setColour(juce::TextButton::buttonColourId,
-                                 getLookAndFeel().findColour(juce::TextButton::buttonColourId));
+        playStopButton_.setButtonText("▶ START");
+        playStopButton_.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF2A2A2A));
+        playStopButton_.setColour(juce::TextButton::textColourOffId, juce::Colour(0xFFE8E0D5));
     }
 }
 
@@ -374,4 +448,89 @@ float MainComponent::timeToGateLength(float timeCv, double sampleRate) const noe
 
     // Convert to samples
     return (gateLengthMs / 1000.0f) * static_cast<float>(sampleRate);
+}
+
+void MainComponent::updateAudioDeviceList()
+{
+    audioDeviceSelector_.clear();
+
+    auto deviceType = deviceManager_.getCurrentDeviceTypeObject();
+    if (deviceType == nullptr)
+    {
+        statusLabel_.setText("No audio device types available", juce::dontSendNotification);
+        return;
+    }
+
+    auto outputDevices = deviceType->getDeviceNames(false);  // false = output devices
+
+    int es8Index = -1;
+    int selectedIndex = 0;
+
+    for (int i = 0; i < outputDevices.size(); ++i)
+    {
+        audioDeviceSelector_.addItem(outputDevices[i], i + 1);
+
+        // Check if this is the ES-8
+        if (outputDevices[i].contains("ES-8") ||
+            outputDevices[i].contains("Expert Sleepers") ||
+            outputDevices[i].contains("ES8"))
+        {
+            es8Index = i;
+        }
+    }
+
+    // Get current device
+    juce::AudioDeviceManager::AudioDeviceSetup currentSetup;
+    deviceManager_.getAudioDeviceSetup(currentSetup);
+
+    // Try to select ES-8 if found, otherwise select current device
+    if (es8Index >= 0)
+    {
+        audioDeviceSelector_.setSelectedItemIndex(es8Index);
+        selectAudioDevice(es8Index);
+        statusLabel_.setText("ES-8 detected: " + outputDevices[es8Index], juce::dontSendNotification);
+        statusLabel_.setColour(juce::Label::textColourId, juce::Colours::green);
+    }
+    else
+    {
+        // Select current device
+        for (int i = 0; i < outputDevices.size(); ++i)
+        {
+            if (outputDevices[i] == currentSetup.outputDeviceName)
+            {
+                audioDeviceSelector_.setSelectedItemIndex(i);
+                break;
+            }
+        }
+        statusLabel_.setText("ES-8 not found - using: " + currentSetup.outputDeviceName, juce::dontSendNotification);
+        statusLabel_.setColour(juce::Label::textColourId, juce::Colours::orange);
+    }
+}
+
+void MainComponent::selectAudioDevice(int index)
+{
+    auto deviceType = deviceManager_.getCurrentDeviceTypeObject();
+    if (deviceType == nullptr)
+        return;
+
+    auto outputDevices = deviceType->getDeviceNames(false);
+    if (index < 0 || index >= outputDevices.size())
+        return;
+
+    juce::AudioDeviceManager::AudioDeviceSetup setup;
+    deviceManager_.getAudioDeviceSetup(setup);
+    setup.outputDeviceName = outputDevices[index];
+
+    juce::String error = deviceManager_.setAudioDeviceSetup(setup, true);
+
+    if (error.isEmpty())
+    {
+        statusLabel_.setText("Connected to: " + outputDevices[index], juce::dontSendNotification);
+        statusLabel_.setColour(juce::Label::textColourId, juce::Colours::green);
+    }
+    else
+    {
+        statusLabel_.setText("Error: " + error, juce::dontSendNotification);
+        statusLabel_.setColour(juce::Label::textColourId, juce::Colours::red);
+    }
 }

@@ -5,9 +5,12 @@
 #include "CalibrationManager.h"
 #include "CvOutputRouter.h"
 #include "ZeroCtrlModel.h"
+#include "StepButton.h"
+#include "LedMeter.h"
 
 #include <atomic>
 #include <memory>
+#include <array>
 
 class MainComponent final : public juce::Component,
                             private juce::AudioIODeviceCallback,
@@ -37,6 +40,8 @@ private:
     // UI initialization
     void initialiseControls();
     void updatePlayButtonState();
+    void updateAudioDeviceList();
+    void selectAudioDevice(int index);
 
     // CV voltage calculation
     float stepStateToCvVoltage(const cvseq::StepState& state) const noexcept;
@@ -50,8 +55,11 @@ private:
     cvseq::CvOutputRouter router_;
     cvseq::CalibrationManager calibrationManager_;
 
-    // UI Components
-    juce::TextButton playStopButton_{"Start"};
+    // UI Components - Hardware Style
+    std::array<std::unique_ptr<StepButton>, 8> stepButtons_;
+    std::array<std::unique_ptr<LedMeter>, 8> cvMeters_;
+
+    juce::TextButton playStopButton_{"■ STOP"};
     juce::Slider bpmSlider_;
     juce::Label bpmLabel_;
     juce::ComboBox directionSelector_;
@@ -59,7 +67,9 @@ private:
     juce::ComboBox sequenceLengthSelector_;
     juce::Label sequenceLengthLabel_;
     juce::Label statusLabel_;
-    juce::Label stepIndicatorLabel_;
+    juce::ComboBox audioDeviceSelector_;
+    juce::Label audioDeviceLabel_;
+    juce::TextButton refreshDevicesButton_{"Refresh Devices"};
 
     // Audio state
     std::atomic<double> currentSampleRate_{48000.0};
