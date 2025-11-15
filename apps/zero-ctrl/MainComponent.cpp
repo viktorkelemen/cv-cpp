@@ -239,37 +239,34 @@ void MainComponent::audioDeviceIOCallbackWithContext(
     // Store for UI display
     currentStepForDisplay_.store(currentStep, std::memory_order_relaxed);
 
-    // Check if sequencer is running
-    if (!model_.isRunning())
-    {
-        currentGateCv_.store(0.0f, std::memory_order_relaxed);
-        gateRemainingSamples_ = 0;
-        return;
-    }
-
     // Detect step change and trigger new gate
-    if (currentStep != lastStep_ && currentState.active)
+    if (model_.isRunning())
     {
-        lastStep_ = currentStep;
+        if (currentStep != lastStep_ && currentState.active)
+        {
+            lastStep_ = currentStep;
 
-        // Calculate gate length from time CV
-        int gateLengthSamples = static_cast<int>(timeToGateLength(currentState.timeCv, sampleRate));
-        gateRemainingSamples_ = gateLengthSamples;
+            // Calculate gate length from time CV
+            int gateLengthSamples = static_cast<int>(timeToGateLength(currentState.timeCv, sampleRate));
+            gateRemainingSamples_ = gateLengthSamples;
+        }
+    }
+    else
+    {
+        gateRemainingSamples_ = 0;
     }
 
-    // Generate CV outputs
-    float pitchVoltage = currentState.pitchCv;  // Already in volts
-    const float gateVoltage = 5.0f;  // Standard gate high
-    float timeVoltage = currentState.timeCv;
-    float strengthVoltage = currentState.strengthCv;
+    // Store current values for UI display (from first 4 channels)
+    float pitchDisplay = router_.getChannelOutput(0, model_, currentStep);
+    float timeDisplay = router_.getChannelOutput(2, model_, currentStep);
+    float strengthDisplay = router_.getChannelOutput(3, model_, currentStep);
 
-    // Store for UI
-    currentPitchCv_.store(pitchVoltage, std::memory_order_relaxed);
-    currentTimeCv_.store(timeVoltage, std::memory_order_relaxed);
-    currentStrengthCv_.store(strengthVoltage, std::memory_order_relaxed);
+    currentPitchCv_.store(pitchDisplay, std::memory_order_relaxed);
+    currentTimeCv_.store(timeDisplay, std::memory_order_relaxed);
+    currentStrengthCv_.store(strengthDisplay, std::memory_order_relaxed);
 
-    // Output to available channels
-    int channelsToUse = std::min(numOutputChannels, 4);
+    // Output to all 8 channels using router
+    int channelsToUse = std::min(numOutputChannels, 8);
 
     for (int sample = 0; sample < numSamples; ++sample)
     {
@@ -278,17 +275,33 @@ void MainComponent::audioDeviceIOCallbackWithContext(
 
         if (gateRemainingSamples_ > 0)
         {
-            gateOut = gateVoltage;
+            gateOut = 5.0f;  // Standard 5V gate
             gateRemainingSamples_--;
         }
 
         currentGateCv_.store(gateOut, std::memory_order_relaxed);
 
-        // Output to channels (DC-coupled CV)
-        if (channelsToUse > 0) outputChannelData[0][sample] = pitchVoltage;
-        if (channelsToUse > 1) outputChannelData[1][sample] = gateOut;
-        if (channelsToUse > 2) outputChannelData[2][sample] = timeVoltage;
-        if (channelsToUse > 3) outputChannelData[3][sample] = strengthVoltage;
+        // Route signals to all channels
+        for (int ch = 0; ch < channelsToUse; ++ch)
+        {
+            float rawValue = 0.0f;
+
+            // Special handling for gate channel (channel 1 by default)
+            if (ch == 1)
+            {
+                rawValue = gateOut;
+            }
+            else
+            {
+                rawValue = router_.getChannelOutput(ch, model_, currentStep);
+            }
+
+            // Apply calibration
+            float calibratedValue = calibrationManager_.applyCalibratedCV(ch, rawValue);
+
+            // Output
+            outputChannelData[ch][sample] = calibratedValue;
+        }
     }
 }
 

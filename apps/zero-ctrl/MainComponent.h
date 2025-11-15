@@ -2,6 +2,8 @@
 
 #include <juce_audio_utils/juce_audio_utils.h>
 
+#include "CalibrationManager.h"
+#include "CvOutputRouter.h"
 #include "ZeroCtrlModel.h"
 
 #include <atomic>
@@ -45,6 +47,8 @@ private:
 
     // Sequencer model
     cvseq::ZeroCtrlModel model_;
+    cvseq::CvOutputRouter router_;
+    cvseq::CalibrationManager calibrationManager_;
 
     // UI Components
     juce::TextButton playStopButton_{"Start"};

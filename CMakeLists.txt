@@ -32,6 +32,12 @@ add_library(cv_core STATIC
     core/ZeroCtrlModel.h
     core/ErrorHandler.cpp
     core/ErrorHandler.h
+    core/CvOutputRouter.cpp
+    core/CvOutputRouter.h
+    core/CalibrationData.cpp
+    core/CalibrationData.h
+    core/CalibrationManager.cpp
+    core/CalibrationManager.h
 )
 
 target_include_directories(cv_core PUBLIC core)
