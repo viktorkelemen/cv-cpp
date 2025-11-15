@@ -21,6 +21,17 @@ add_library(cv_core STATIC
     core/GridModel.h
     core/AdsrEnvelope.cpp
     core/AdsrEnvelope.h
+    core/StepState.h
+    core/StepStateManager.cpp
+    core/StepStateManager.h
+    core/ParameterQueue.cpp
+    core/ParameterQueue.h
+    core/ClockGenerator.cpp
+    core/ClockGenerator.h
+    core/ZeroCtrlModel.cpp
+    core/ZeroCtrlModel.h
+    core/ErrorHandler.cpp
+    core/ErrorHandler.h
 )
 
 target_include_directories(cv_core PUBLIC core)
@@ -47,6 +58,40 @@ target_compile_definitions(cv_sender_app
 )
 
 target_link_libraries(cv_sender_app
+    PRIVATE
+        cv_core
+        juce::juce_gui_basics
+        juce::juce_gui_extra
+        juce::juce_audio_basics
+        juce::juce_audio_devices
+        juce::juce_audio_utils
+)
+
+juce_add_gui_app(zero_ctrl_app
+    PRODUCT_NAME "Zero CTRL"
+    COMPANY_NAME "cv-cpp"
+)
+
+target_sources(zero_ctrl_app
+    PRIVATE
+        apps/zero-ctrl/Main.cpp
+        apps/zero-ctrl/MainComponent.cpp
+        apps/zero-ctrl/MainComponent.h
+)
+
+target_include_directories(zero_ctrl_app
+    PRIVATE
+        apps/zero-ctrl
+        core
+)
+
+target_compile_definitions(zero_ctrl_app
+    PRIVATE
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+)
+
+target_link_libraries(zero_ctrl_app
     PRIVATE
         cv_core
         juce::juce_gui_basics
