@@ -42,6 +42,8 @@ private:
     void updatePlayButtonState();
     void updateAudioDeviceList();
     void selectAudioDevice(int index);
+    void selectStep(int stepIndex);
+    void updateStepEditorValues();
 
     // CV voltage calculation
     float stepStateToCvVoltage(const cvseq::StepState& state) const noexcept;
@@ -58,6 +60,16 @@ private:
     // UI Components - Hardware Style
     std::array<std::unique_ptr<StepButton>, 8> stepButtons_;
     std::array<std::unique_ptr<LedMeter>, 8> cvMeters_;
+
+    // Per-step editing
+    int selectedStep_ = 0;
+    juce::Label stepEditorTitle_;
+    juce::Slider pitchKnob_;
+    juce::Label pitchLabel_;
+    juce::Slider timeKnob_;
+    juce::Label timeLabel_;
+    juce::Slider strengthKnob_;
+    juce::Label strengthLabel_;
 
     juce::TextButton playStopButton_{"■ STOP"};
     juce::Slider bpmSlider_;
