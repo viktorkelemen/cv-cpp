@@ -57,7 +57,7 @@ void StepButton::paint(juce::Graphics& g)
 
     // Draw step number
     g.setColour(isCurrent_ ? juce::Colours::black : juce::Colours::black.withAlpha(0.6f));
-    g.setFont(juce::Font(14.0f, juce::Font::bold));
+    g.setFont(juce::FontOptions(16.0f).withStyle("Bold"));
     g.drawText(juce::String(stepNumber_),
                getLocalBounds(),
                juce::Justification::centred);

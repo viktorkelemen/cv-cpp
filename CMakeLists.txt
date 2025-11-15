@@ -11,11 +11,6 @@ endif()
 
 add_subdirectory(${JUCE_DIR} JUCE)
 
-juce_add_gui_app(cv_sender_app
-    PRODUCT_NAME "CV Sender"
-    COMPANY_NAME "cv-cpp"
-)
-
 add_library(cv_core STATIC
     core/GridModel.cpp
     core/GridModel.h
@@ -41,37 +36,6 @@ add_library(cv_core STATIC
 )
 
 target_include_directories(cv_core PUBLIC core)
-
-target_sources(cv_sender_app
-    PRIVATE
-        apps/cv-sender/Main.cpp
-        apps/cv-sender/MainComponent.cpp
-        apps/cv-sender/MainComponent.h
-        apps/cv-sender/GridComponent.cpp
-        apps/cv-sender/GridComponent.h
-)
-
-target_include_directories(cv_sender_app
-    PRIVATE
-        apps/cv-sender
-        core
-)
-
-target_compile_definitions(cv_sender_app
-    PRIVATE
-        JUCE_WEB_BROWSER=0
-        JUCE_USE_CURL=0
-)
-
-target_link_libraries(cv_sender_app
-    PRIVATE
-        cv_core
-        juce::juce_gui_basics
-        juce::juce_gui_extra
-        juce::juce_audio_basics
-        juce::juce_audio_devices
-        juce::juce_audio_utils
-)
 
 juce_add_gui_app(zero_ctrl_app
     PRODUCT_NAME "Zero CTRL"
@@ -104,38 +68,6 @@ target_compile_definitions(zero_ctrl_app
 target_link_libraries(zero_ctrl_app
     PRIVATE
         cv_core
-        juce::juce_gui_basics
-        juce::juce_gui_extra
-        juce::juce_audio_basics
-        juce::juce_audio_devices
-        juce::juce_audio_utils
-)
-
-juce_add_gui_app(es8_calibration_app
-    PRODUCT_NAME "ES-8 Calibration Tool"
-    COMPANY_NAME "cv-cpp"
-)
-
-target_sources(es8_calibration_app
-    PRIVATE
-        apps/calibration-tool/Main.cpp
-        apps/calibration-tool/MainComponent.cpp
-        apps/calibration-tool/MainComponent.h
-)
-
-target_include_directories(es8_calibration_app
-    PRIVATE
-        apps/calibration-tool
-)
-
-target_compile_definitions(es8_calibration_app
-    PRIVATE
-        JUCE_WEB_BROWSER=0
-        JUCE_USE_CURL=0
-)
-
-target_link_libraries(es8_calibration_app
-    PRIVATE
         juce::juce_gui_basics
         juce::juce_gui_extra
         juce::juce_audio_basics

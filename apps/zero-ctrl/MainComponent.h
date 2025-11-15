@@ -42,8 +42,8 @@ private:
     void updatePlayButtonState();
     void updateAudioDeviceList();
     void selectAudioDevice(int index);
-    void selectStep(int stepIndex);
-    void updateStepEditorValues();
+    void createStepKnob(juce::Slider& knob, int stepIndex, float minVal, float maxVal, float defaultVal,
+                        std::function<void(int, float)> onChange);
 
     // CV voltage calculation
     float stepStateToCvVoltage(const cvseq::StepState& state) const noexcept;
@@ -59,17 +59,16 @@ private:
 
     // UI Components - Hardware Style
     std::array<std::unique_ptr<StepButton>, 8> stepButtons_;
-    std::array<std::unique_ptr<LedMeter>, 8> cvMeters_;
 
-    // Per-step editing
-    int selectedStep_ = 0;
-    juce::Label stepEditorTitle_;
-    juce::Slider pitchKnob_;
-    juce::Label pitchLabel_;
-    juce::Slider timeKnob_;
-    juce::Label timeLabel_;
-    juce::Slider strengthKnob_;
-    juce::Label strengthLabel_;
+    // Per-step knobs (3 per step: pitch, time, strength)
+    std::array<std::unique_ptr<juce::Slider>, 8> pitchKnobs_;
+    std::array<std::unique_ptr<juce::Slider>, 8> timeKnobs_;
+    std::array<std::unique_ptr<juce::Slider>, 8> strengthKnobs_;
+
+    // Labels for knob rows
+    juce::Label pitchRowLabel_;
+    juce::Label timeRowLabel_;
+    juce::Label strengthRowLabel_;
 
     juce::TextButton playStopButton_{"■ STOP"};
     juce::Slider bpmSlider_;

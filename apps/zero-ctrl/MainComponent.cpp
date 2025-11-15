@@ -21,7 +21,7 @@ MainComponent::MainComponent()
     // Start UI update timer (30 fps)
     startTimer(33);
 
-    setSize(800, 600);
+    setSize(1200, 900);
 }
 
 MainComponent::~MainComponent()
@@ -38,90 +38,64 @@ void MainComponent::initialiseControls()
         stepButtons_[i] = std::make_unique<StepButton>(i + 1);
         addAndMakeVisible(stepButtons_[i].get());
 
-        stepButtons_[i]->onClick = [this, i](int step)
-        {
-            // Select this step for editing
-            selectStep(i);
-        };
+        // Button will show current playing step - no onClick needed
     }
 
-    // Create 8 LED meters for CV outputs
-    const char* meterLabels[] = {"PITCH", "GATE", "TIME", "STRN", "CH5", "CH6", "CH7", "CH8"};
+    // Create 3 knobs per step (Pitch, Time, Strength)
     for (int i = 0; i < 8; ++i)
     {
-        cvMeters_[i] = std::make_unique<LedMeter>(meterLabels[i]);
-        addAndMakeVisible(cvMeters_[i].get());
-        cvMeters_[i]->setRange(-5.0f, 5.0f);  // -5V to +5V range
+        // Pitch knob for this step
+        pitchKnobs_[i] = std::make_unique<juce::Slider>();
+        createStepKnob(*pitchKnobs_[i], i, -5.0f, 5.0f, 0.0f,
+            [this](int step, float value)
+            {
+                auto state = model_.getStepState(step);
+                state.pitchCv = value;
+                model_.setStepState(step, state);
+            });
+        addAndMakeVisible(pitchKnobs_[i].get());
+
+        // Time knob for this step
+        timeKnobs_[i] = std::make_unique<juce::Slider>();
+        createStepKnob(*timeKnobs_[i], i, 0.0f, 5.0f, 2.5f,
+            [this](int step, float value)
+            {
+                auto state = model_.getStepState(step);
+                state.timeCv = value;
+                model_.setStepState(step, state);
+            });
+        addAndMakeVisible(timeKnobs_[i].get());
+
+        // Strength knob for this step
+        strengthKnobs_[i] = std::make_unique<juce::Slider>();
+        createStepKnob(*strengthKnobs_[i], i, 0.0f, 5.0f, 5.0f,
+            [this](int step, float value)
+            {
+                auto state = model_.getStepState(step);
+                state.strengthCv = value;
+                model_.setStepState(step, state);
+            });
+        addAndMakeVisible(strengthKnobs_[i].get());
     }
 
-    // Step editor panel
-    addAndMakeVisible(stepEditorTitle_);
-    stepEditorTitle_.setText("STEP 1 EDITOR", juce::dontSendNotification);
-    stepEditorTitle_.setJustificationType(juce::Justification::centred);
-    stepEditorTitle_.setColour(juce::Label::textColourId, juce::Colour(0xFFE8E0D5));
+    // Row labels (left side)
+    addAndMakeVisible(pitchRowLabel_);
+    pitchRowLabel_.setText("PITCH", juce::dontSendNotification);
+    pitchRowLabel_.setJustificationType(juce::Justification::centredRight);
+    pitchRowLabel_.setColour(juce::Label::textColourId, juce::Colour(0xFFCCCCCC));
+    pitchRowLabel_.setFont(juce::FontOptions(11.0f).withStyle("Bold"));
 
-    // Pitch knob
-    addAndMakeVisible(pitchKnob_);
-    pitchKnob_.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
-    pitchKnob_.setRange(-5.0, 5.0, 0.01);
-    pitchKnob_.setValue(0.0);
-    pitchKnob_.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 80, 20);
-    pitchKnob_.setColour(juce::Slider::rotarySliderFillColourId, juce::Colour(0xFFFFB000));
-    pitchKnob_.setColour(juce::Slider::thumbColourId, juce::Colour(0xFFE8E0D5));
-    pitchKnob_.onValueChange = [this]()
-    {
-        auto state = model_.getStepState(selectedStep_);
-        state.pitchCv = static_cast<float>(pitchKnob_.getValue());
-        model_.setStepState(selectedStep_, state);
-    };
+    addAndMakeVisible(timeRowLabel_);
+    timeRowLabel_.setText("TIME", juce::dontSendNotification);
+    timeRowLabel_.setJustificationType(juce::Justification::centredRight);
+    timeRowLabel_.setColour(juce::Label::textColourId, juce::Colour(0xFFCCCCCC));
+    timeRowLabel_.setFont(juce::FontOptions(11.0f).withStyle("Bold"));
 
-    addAndMakeVisible(pitchLabel_);
-    pitchLabel_.setText("PITCH", juce::dontSendNotification);
-    pitchLabel_.setJustificationType(juce::Justification::centred);
-    pitchLabel_.setColour(juce::Label::textColourId, juce::Colour(0xFFCCCCCC));
-    pitchLabel_.attachToComponent(&pitchKnob_, false);
-
-    // Time knob
-    addAndMakeVisible(timeKnob_);
-    timeKnob_.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
-    timeKnob_.setRange(0.0, 5.0, 0.01);
-    timeKnob_.setValue(2.5);
-    timeKnob_.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 80, 20);
-    timeKnob_.setColour(juce::Slider::rotarySliderFillColourId, juce::Colour(0xFFFFB000));
-    timeKnob_.setColour(juce::Slider::thumbColourId, juce::Colour(0xFFE8E0D5));
-    timeKnob_.onValueChange = [this]()
-    {
-        auto state = model_.getStepState(selectedStep_);
-        state.timeCv = static_cast<float>(timeKnob_.getValue());
-        model_.setStepState(selectedStep_, state);
-    };
-
-    addAndMakeVisible(timeLabel_);
-    timeLabel_.setText("TIME", juce::dontSendNotification);
-    timeLabel_.setJustificationType(juce::Justification::centred);
-    timeLabel_.setColour(juce::Label::textColourId, juce::Colour(0xFFCCCCCC));
-    timeLabel_.attachToComponent(&timeKnob_, false);
-
-    // Strength knob
-    addAndMakeVisible(strengthKnob_);
-    strengthKnob_.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
-    strengthKnob_.setRange(0.0, 5.0, 0.01);
-    strengthKnob_.setValue(5.0);
-    strengthKnob_.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 80, 20);
-    strengthKnob_.setColour(juce::Slider::rotarySliderFillColourId, juce::Colour(0xFFFFB000));
-    strengthKnob_.setColour(juce::Slider::thumbColourId, juce::Colour(0xFFE8E0D5));
-    strengthKnob_.onValueChange = [this]()
-    {
-        auto state = model_.getStepState(selectedStep_);
-        state.strengthCv = static_cast<float>(strengthKnob_.getValue());
-        model_.setStepState(selectedStep_, state);
-    };
-
-    addAndMakeVisible(strengthLabel_);
-    strengthLabel_.setText("STRENGTH", juce::dontSendNotification);
-    strengthLabel_.setJustificationType(juce::Justification::centred);
-    strengthLabel_.setColour(juce::Label::textColourId, juce::Colour(0xFFCCCCCC));
-    strengthLabel_.attachToComponent(&strengthKnob_, false);
+    addAndMakeVisible(strengthRowLabel_);
+    strengthRowLabel_.setText("STRN", juce::dontSendNotification);
+    strengthRowLabel_.setJustificationType(juce::Justification::centredRight);
+    strengthRowLabel_.setColour(juce::Label::textColourId, juce::Colour(0xFFCCCCCC));
+    strengthRowLabel_.setFont(juce::FontOptions(11.0f).withStyle("Bold"));
 
     // Play/Stop button
     addAndMakeVisible(playStopButton_);
@@ -229,8 +203,8 @@ void MainComponent::resized()
     auto area = getLocalBounds();
 
     // Top section: Step buttons (touchplates)
-    auto stepArea = area.removeFromTop(160);
-    stepArea = stepArea.reduced(20, 30);
+    auto stepArea = area.removeFromTop(120);
+    stepArea = stepArea.reduced(20, 20);
 
     int stepWidth = stepArea.getWidth() / 8;
     for (int i = 0; i < 8; ++i)
@@ -239,46 +213,58 @@ void MainComponent::resized()
         stepButtons_[i]->setBounds(buttonBounds);
     }
 
-    // Step editor panel (below step buttons)
-    auto editorArea = area.removeFromTop(140);
-    editorArea = editorArea.reduced(20, 10);
+    // Per-step knobs section (3 rows x 8 columns)
+    auto knobsArea = area.removeFromTop(260);
+    knobsArea = knobsArea.reduced(20, 10);
 
-    auto titleArea = editorArea.removeFromTop(25);
-    stepEditorTitle_.setBounds(titleArea);
+    // Label column on left
+    auto labelColumn = knobsArea.removeFromLeft(50);
+    auto knobsGrid = knobsArea;
 
-    editorArea.removeFromTop(5);
+    int knobHeight = 80;
+    int knobColWidth = knobsGrid.getWidth() / 8;
 
-    // Three knobs side by side
-    int knobWidth = editorArea.getWidth() / 3;
+    // Row 1: Pitch knobs
+    auto pitchRow = knobsGrid.removeFromTop(knobHeight);
+    auto pitchLabelArea = labelColumn.removeFromTop(knobHeight);
+    pitchRowLabel_.setBounds(pitchLabelArea);
 
-    auto pitchArea = editorArea.removeFromLeft(knobWidth);
-    pitchArea.removeFromTop(20);  // Space for label
-    pitchKnob_.setBounds(pitchArea.reduced(10));
-
-    auto timeArea = editorArea.removeFromLeft(knobWidth);
-    timeArea.removeFromTop(20);
-    timeKnob_.setBounds(timeArea.reduced(10));
-
-    auto strengthArea = editorArea.removeFromLeft(knobWidth);
-    strengthArea.removeFromTop(20);
-    strengthKnob_.setBounds(strengthArea.reduced(10));
-
-    // Bottom section: Controls and meters
-    auto bottomArea = area.reduced(20, 5);
-
-    // Left side: LED Meters (8 channels)
-    auto metersArea = bottomArea.removeFromLeft(400);
-    int meterWidth = metersArea.getWidth() / 8;
     for (int i = 0; i < 8; ++i)
     {
-        auto meterBounds = metersArea.removeFromLeft(meterWidth).reduced(4);
-        cvMeters_[i]->setBounds(meterBounds);
+        auto knobBounds = pitchRow.removeFromLeft(knobColWidth).reduced(5);
+        pitchKnobs_[i]->setBounds(knobBounds);
     }
 
-    bottomArea.removeFromLeft(20);  // Spacing
+    knobsGrid.removeFromTop(5);
+    labelColumn.removeFromTop(5);
 
-    // Right side: Transport controls
-    auto controlsArea = bottomArea;
+    // Row 2: Time knobs
+    auto timeRow = knobsGrid.removeFromTop(knobHeight);
+    auto timeLabelArea = labelColumn.removeFromTop(knobHeight);
+    timeRowLabel_.setBounds(timeLabelArea);
+
+    for (int i = 0; i < 8; ++i)
+    {
+        auto knobBounds = timeRow.removeFromLeft(knobColWidth).reduced(5);
+        timeKnobs_[i]->setBounds(knobBounds);
+    }
+
+    knobsGrid.removeFromTop(5);
+    labelColumn.removeFromTop(5);
+
+    // Row 3: Strength knobs
+    auto strengthRow = knobsGrid.removeFromTop(knobHeight);
+    auto strengthLabelArea = labelColumn.removeFromTop(knobHeight);
+    strengthRowLabel_.setBounds(strengthLabelArea);
+
+    for (int i = 0; i < 8; ++i)
+    {
+        auto knobBounds = strengthRow.removeFromLeft(knobColWidth).reduced(5);
+        strengthKnobs_[i]->setBounds(knobBounds);
+    }
+
+    // Bottom section: Transport controls
+    auto controlsArea = area.reduced(20, 10);
 
     // Play/Stop button
     auto buttonArea = controlsArea.removeFromTop(50);
@@ -337,7 +323,7 @@ void MainComponent::paint(juce::Graphics& g)
     // Draw title at top
     auto titleArea = getLocalBounds().removeFromTop(30);
     g.setColour(juce::Colour(0xFFE8E0D5));
-    g.setFont(juce::Font(18.0f, juce::Font::bold));
+    g.setFont(juce::FontOptions(22.0f).withStyle("Bold"));
     g.drawText("ZERO CTRL", titleArea, juce::Justification::centred);
 
     // Draw separator line
@@ -479,23 +465,6 @@ void MainComponent::timerCallback()
         stepButtons_[i]->setActive(state.active);
     }
 
-    // Update LED meters with current CV values
-    float pitch = currentPitchCv_.load(std::memory_order_relaxed);
-    float gate = currentGateCv_.load(std::memory_order_relaxed);
-    float time = currentTimeCv_.load(std::memory_order_relaxed);
-    float strength = currentStrengthCv_.load(std::memory_order_relaxed);
-
-    cvMeters_[0]->setValue(pitch);    // Pitch: -5V to +5V
-    cvMeters_[1]->setValue(gate);     // Gate: 0V to 5V
-    cvMeters_[2]->setValue(time);     // Time: 0V to 5V
-    cvMeters_[3]->setValue(strength); // Strength: 0V to 5V
-
-    // CH5-8 currently unused, set to 0
-    for (int i = 4; i < 8; ++i)
-    {
-        cvMeters_[i]->setValue(0.0f);
-    }
-
     // Check for audio thread errors
     if (cvseq::ErrorHandler::hasAudioThreadError())
     {
@@ -520,27 +489,20 @@ void MainComponent::updatePlayButtonState()
     }
 }
 
-void MainComponent::selectStep(int stepIndex)
+void MainComponent::createStepKnob(juce::Slider& knob, int stepIndex, float minVal, float maxVal, float defaultVal,
+                                   std::function<void(int, float)> onChange)
 {
-    if (stepIndex < 0 || stepIndex >= 8)
-        return;
-
-    selectedStep_ = stepIndex;
-
-    // Update editor title
-    stepEditorTitle_.setText("STEP " + juce::String(stepIndex + 1) + " EDITOR", juce::dontSendNotification);
-
-    // Load step values into knobs
-    updateStepEditorValues();
-}
-
-void MainComponent::updateStepEditorValues()
-{
-    auto state = model_.getStepState(selectedStep_);
-
-    pitchKnob_.setValue(state.pitchCv, juce::dontSendNotification);
-    timeKnob_.setValue(state.timeCv, juce::dontSendNotification);
-    strengthKnob_.setValue(state.strengthCv, juce::dontSendNotification);
+    knob.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+    knob.setRange(minVal, maxVal, 0.01);
+    knob.setValue(defaultVal);
+    knob.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);  // NO TEXT BOX!
+    knob.setColour(juce::Slider::rotarySliderFillColourId, juce::Colour(0xFFFFB000));  // Gold
+    knob.setColour(juce::Slider::rotarySliderOutlineColourId, juce::Colour(0xFF3A3A3A));  // Dark outline
+    knob.setColour(juce::Slider::thumbColourId, juce::Colour(0xFFE8E0D5));  // Cream pointer
+    knob.onValueChange = [onChange, stepIndex, &knob]()
+    {
+        onChange(stepIndex, static_cast<float>(knob.getValue()));
+    };
 }
 
 float MainComponent::stepStateToCvVoltage(const cvseq::StepState& state) const noexcept

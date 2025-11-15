@@ -17,7 +17,7 @@ void LedMeter::paint(juce::Graphics& g)
     // Draw label at top
     auto labelArea = bounds.removeFromTop(20);
     g.setColour(kLabelColor);
-    g.setFont(juce::Font(10.0f, juce::Font::bold));
+    g.setFont(juce::FontOptions(10.0f).withStyle("Bold"));
     g.drawText(label_, labelArea, juce::Justification::centred);
 
     // Draw LED segments (bottom to top)
